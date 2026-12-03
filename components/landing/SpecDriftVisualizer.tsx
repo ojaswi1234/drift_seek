@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import anime from "animejs";
 import {
   GitBranch,
   Box,
@@ -35,66 +36,130 @@ const SPEC_ROWS: SpecRow[] = [
   {
     key: "image",
     lineNum: "01",
-    specLabel: "FROM / IMAGE",
-    specValue: "ghcr.io/org/api:v2.4.1",
-    runtimeSynced: "ghcr.io/org/api:v2.4.1",
-    runtimeDrift: "ghcr.io/org/api:v2.4.1",
+    specLabel: "Image Tag",
+    specValue: "org/api:v2.4.1",
+    runtimeSynced: "org/api:v2.4.1",
+    runtimeDrift: "org/api:v2.4.1",
     driftedInFaultMode: false,
-    detailTitle: "Immutable Image Digest Parity",
+    detailTitle: "Image Version Match",
     detailText:
-      "Cross-checks deployed container image tags & digests against your signed GitHub release manifest.",
+      "Verifies the live container is running the exact Docker build committed to GitHub.",
     moduleHref: "/drift",
-    moduleLabel: "Open Drift Engine",
+    moduleLabel: "Open Drift Check",
   },
   {
     key: "ports",
     lineNum: "02",
-    specLabel: "EXPOSE / PORTS",
-    specValue: "3000:3000/tcp",
-    runtimeSynced: "3000:3000/tcp",
-    runtimeDrift: "8080:3000/tcp  [!]",
+    specLabel: "Exposed Port",
+    specValue: "3000:3000",
+    runtimeSynced: "3000:3000",
+    runtimeDrift: "8080:3000 (Changed)",
     driftedInFaultMode: true,
-    detailTitle: "Port Binding & Ingress Guard",
+    detailTitle: "Server Port Drift",
     detailText:
-      "Flags ad-hoc port remappings applied manually via SSH before downstream webhooks or healthchecks silently break.",
+      "Catches manual port edits on the server before traffic routing or health checks break.",
     moduleHref: "/drift",
-    moduleLabel: "Inspect Port Rules",
+    moduleLabel: "Open Drift Check",
   },
   {
     key: "env",
     lineNum: "03",
-    specLabel: "ENV NODE_ENV",
-    specValue: "production",
-    runtimeSynced: "production",
-    runtimeDrift: "staging-hotfix  [!]",
+    specLabel: "ENV Mode",
+    specValue: "NODE_ENV=production",
+    runtimeSynced: "NODE_ENV=production",
+    runtimeDrift: "NODE_ENV=staging",
     driftedInFaultMode: true,
-    detailTitle: "Runtime Environment Drift",
+    detailTitle: "Env Variable Mismatch",
     detailText:
-      "Detects unreviewed env variable overrides inside live containers and triggers instant Telegram remediation alerts.",
+      "Detects unapproved environment variable overrides inside live containers and triggers alerts.",
     moduleHref: "/console",
     moduleLabel: "Open Web Shell",
   },
   {
     key: "resources",
     lineNum: "04",
-    specLabel: "MEM / HEALTH",
-    specValue: "512M · gRPC :9090",
-    runtimeSynced: "512M · 24ms OK",
-    runtimeDrift: "256M · 612ms SPIKE",
+    specLabel: "RAM & Health",
+    specValue: "512MB · :9090",
+    runtimeSynced: "512MB · 24ms OK",
+    runtimeDrift: "256MB · 612ms SLOW",
     driftedInFaultMode: true,
-    detailTitle: "Resource Quota & Heartbeat Telemetry",
+    detailTitle: "Memory & Latency Health",
     detailText:
-      "Correlates container memory limits with live gRPC ECG probes and halts A/B canary rollouts on latency surges.",
+      "Tracks container RAM limits alongside live server response speed and pauses slow rollouts.",
     moduleHref: "/monitors",
-    moduleLabel: "View Live Monitors",
+    moduleLabel: "Open Monitors",
   },
 ];
 
-const ECG_SYNCED_PATH =
-  "M 0 18 L 28 18 L 36 14 L 44 18 L 52 18 L 57 22 L 64 4 L 71 29 L 77 18 L 90 18 L 98 11 L 106 18 L 152 18 L 160 14 L 168 18 L 176 18 L 181 22 L 188 4 L 195 29 L 201 18 L 214 18 L 222 11 L 230 18 L 280 18";
+interface HeartbeatParams {
+  beatAmp: number;
+  beatDensity: number;
+  speed: number;
+  noiseAmp: number;
+}
 
-const ECG_DRIFT_PATH =
-  "M 0 18 L 18 18 L 24 8 L 30 26 L 38 18 L 46 5 L 54 30 L 62 7 L 70 28 L 80 12 L 90 18 L 128 18 L 136 6 L 144 29 L 152 4 L 160 31 L 168 9 L 176 26 L 188 18 L 218 18 L 226 7 L 234 28 L 244 10 L 254 22 L 280 18";
+const ECG_MODE_PARAMS: Record<VisualMode, HeartbeatParams> = {
+  synced: { beatAmp: 0.72, beatDensity: 2.3, speed: 0.014, noiseAmp: 0 },
+  scanning: { beatAmp: 0.85, beatDensity: 2.6, speed: 0.022, noiseAmp: 0.4 },
+  drift: { beatAmp: 1.05, beatDensity: 3.4, speed: 0.032, noiseAmp: 1.3 },
+};
+
+function resolveAnime(): typeof anime {
+  if (typeof anime === "function") return anime;
+  const wrapped = anime as unknown as { default?: typeof anime };
+  return wrapped?.default || anime;
+}
+
+function evalPQRST(u: number): number {
+  const g = (center: number, width: number, height: number) => {
+    const d = (u - center) / width;
+    return height * Math.exp(-(d * d));
+  };
+  return (
+    g(0.18, 0.032, -2.2) +
+    g(0.28, 0.012, 3.6) +
+    g(0.32, 0.015, -14.5) +
+    g(0.36, 0.013, 5.2) +
+    g(0.54, 0.048, -3.5)
+  );
+}
+
+function buildLandingEcgPath(
+  width: number,
+  height: number,
+  phaseCycles: number,
+  params: HeartbeatParams
+): { lineD: string; lastX: number; lastY: number } {
+  const numPts = 72;
+  const xStart = 2;
+  const xEnd = width - 6;
+  const spanX = xEnd - xStart;
+  const centerY = height * 0.56;
+
+  let lineD = "";
+  let lastX = xEnd;
+  let lastY = centerY;
+
+  for (let i = 0; i < numPts; i++) {
+    const t = i / (numPts - 1);
+    const x = xStart + t * spanX;
+    const rawPhase = t * params.beatDensity + phaseCycles;
+    const u = ((rawPhase % 1) + 1) % 1;
+    const ecgOffset = evalPQRST(u) * params.beatAmp;
+    const jitter =
+      params.noiseAmp > 0
+        ? (Math.sin(t * 44 + phaseCycles * 24) + Math.cos(t * 67 - phaseCycles * 18)) *
+          0.5 *
+          params.noiseAmp
+        : 0;
+    const y = Math.min(height - 3, Math.max(3, centerY + ecgOffset + jitter));
+    lineD += `${i === 0 ? "M" : " L"} ${x.toFixed(1)},${y.toFixed(1)}`;
+    lastX = x;
+    lastY = y;
+  }
+
+  return { lineD, lastX, lastY };
+}
 
 export default function SpecDriftVisualizer({
   isAuthenticated,
@@ -106,6 +171,18 @@ export default function SpecDriftVisualizer({
   const [scanRowIndex, setScanRowIndex] = useState<number>(0);
   const [isPaused, setIsPaused] = useState(false);
   const [autoCycle, setAutoCycle] = useState(true);
+
+  const ecgWidth = 176;
+  const ecgHeight = 34;
+  const ecgPathRef = useRef<SVGPathElement | null>(null);
+  const ecgDotRef = useRef<SVGCircleElement | null>(null);
+  const ecgPhaseRef = useRef(0);
+  const ecgParamsRef = useRef<HeartbeatParams>({ ...ECG_MODE_PARAMS.drift });
+
+  const initialEcg = useMemo(
+    () => buildLandingEcgPath(ecgWidth, ecgHeight, 0, ECG_MODE_PARAMS.drift),
+    []
+  );
 
   // Subtle autonomous demo loop so the landing showcase feels alive on first visit
   useEffect(() => {
@@ -160,8 +237,70 @@ export default function SpecDriftVisualizer({
     : 0;
 
   const ecgStroke = isDrift ? "#ef4444" : isScanning ? "#f59e0b" : "#10b981";
-  const ecgPath = isDrift ? ECG_DRIFT_PATH : ECG_SYNCED_PATH;
-  const playState = isPaused ? "paused" : "running";
+
+  // Smoothly morph heartbeat cadence/amplitude when scenario changes
+  useEffect(() => {
+    const animeFn = resolveAnime();
+    const target = ECG_MODE_PARAMS[mode];
+    const paramsObj = ecgParamsRef.current;
+
+    if (ecgPathRef.current) ecgPathRef.current.setAttribute("stroke", ecgStroke);
+    if (ecgDotRef.current) ecgDotRef.current.setAttribute("fill", ecgStroke);
+
+    const morphAnim = animeFn({
+      targets: paramsObj,
+      beatAmp: target.beatAmp,
+      beatDensity: target.beatDensity,
+      speed: target.speed,
+      noiseAmp: target.noiseAmp,
+      duration: 240,
+      easing: "easeOutCubic",
+    });
+
+    return () => {
+      morphAnim.pause();
+      animeFn.remove(paramsObj);
+    };
+  }, [mode, ecgStroke]);
+
+  // Continuous 60fps scrolling ECG heartbeat wave (paused when user pauses or tab hidden)
+  useEffect(() => {
+    if (isPaused) return;
+    const animeFn = resolveAnime();
+    const driver = { tick: 0 };
+
+    const loopAnim = animeFn({
+      targets: driver,
+      tick: 1,
+      duration: 1000,
+      easing: "linear",
+      loop: true,
+      update: () => {
+        if (document.hidden) return;
+        const pathEl = ecgPathRef.current;
+        if (!pathEl) return;
+
+        const params = ecgParamsRef.current;
+        ecgPhaseRef.current = (ecgPhaseRef.current + params.speed) % 1000;
+        const next = buildLandingEcgPath(
+          ecgWidth,
+          ecgHeight,
+          ecgPhaseRef.current,
+          params
+        );
+        pathEl.setAttribute("d", next.lineD);
+        if (ecgDotRef.current) {
+          ecgDotRef.current.setAttribute("cx", next.lastX.toFixed(1));
+          ecgDotRef.current.setAttribute("cy", next.lastY.toFixed(1));
+        }
+      },
+    });
+
+    return () => {
+      loopAnim.pause();
+      animeFn.remove(driver);
+    };
+  }, [isPaused]);
 
   return (
     <section
@@ -186,7 +325,7 @@ export default function SpecDriftVisualizer({
               />
             </span>
             <span className="font-mono text-[11px] sm:text-xs uppercase tracking-[0.18em] text-zinc-300">
-              Spec vs Runtime // Live Drift Diff
+              GitHub Config vs Live Container
             </span>
             <span
               className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 border font-mono text-[10px] uppercase tracking-wider ${
@@ -198,10 +337,10 @@ export default function SpecDriftVisualizer({
               }`}
             >
               {isDrift
-                ? `${driftCount} Drifts Detected`
+                ? `${driftCount} Mismatches Found`
                 : isScanning
-                  ? "Scanning Container Parity..."
-                  : "100% Spec Parity"}
+                  ? "Checking Config..."
+                  : "All Matched"}
             </span>
           </div>
 
@@ -220,7 +359,7 @@ export default function SpecDriftVisualizer({
                 className={isScanning && !isPaused ? "motion-safe:animate-spin" : ""}
                 aria-hidden="true"
               />
-              <span>Scan Parity</span>
+              <span>Scan Now</span>
             </button>
 
             <button
@@ -244,7 +383,7 @@ export default function SpecDriftVisualizer({
                   : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
               }`}
             >
-              Reconcile Spec
+              Sync Back
             </button>
 
             <button
@@ -270,13 +409,13 @@ export default function SpecDriftVisualizer({
             <div className="flex items-center justify-between border border-zinc-800 bg-zinc-900/50 px-3.5 py-2 font-mono text-[11px]">
               <span className="inline-flex items-center gap-2 text-zinc-200 font-semibold">
                 <GitBranch size={13} className="text-emerald-400" aria-hidden="true" />
-                GITHUB // Dockerfile + compose.yml
+                GitHub Dockerfile (Expected)
               </span>
-              <span className="text-zinc-500">main@a94f2c</span>
+              <span className="text-zinc-500">main</span>
             </div>
 
             <div className="hidden lg:flex items-center justify-center font-mono text-[10px] uppercase tracking-widest text-zinc-500">
-              DIFF
+              CHECK
             </div>
 
             <div className="flex items-center justify-between border border-zinc-800 bg-zinc-900/50 px-3.5 py-2 font-mono text-[11px]">
@@ -286,10 +425,10 @@ export default function SpecDriftVisualizer({
                   className={isDrift ? "text-red-400" : "text-emerald-400"}
                   aria-hidden="true"
                 />
-                DOCKER // inspect api-prod
+                Running Container (Actual)
               </span>
               <span className={isDrift ? "text-red-300" : "text-emerald-400"}>
-                {isDrift ? "DRIFTED" : isScanning ? "PROBING" : "UP 14d"}
+                {isDrift ? "MISMATCH" : isScanning ? "SCANNING" : "MATCHED"}
               </span>
             </div>
           </div>
@@ -356,7 +495,7 @@ export default function SpecDriftVisualizer({
 
                   {/* Right: Live Docker Container Runtime */}
                   <div className="flex items-center justify-between gap-3 font-mono text-xs">
-                    <span className="text-zinc-500 shrink-0">runtime</span>
+                    <span className="text-zinc-500 shrink-0">running</span>
                     <code
                       className={`px-2 py-0.5 border truncate ${
                         rowDrifted
@@ -379,7 +518,7 @@ export default function SpecDriftVisualizer({
           <div className="space-y-1 flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-[10px] uppercase tracking-widest px-1.5 py-0.5 border border-zinc-700 text-zinc-300">
-                RULE.{selectedSpec.lineNum}
+                CHECK.{selectedSpec.lineNum}
               </span>
               <h3 className="font-orbitron text-sm font-bold uppercase tracking-wider text-zinc-100">
                 {selectedSpec.detailTitle}
@@ -396,40 +535,45 @@ export default function SpecDriftVisualizer({
               <div className="flex flex-col">
                 <span className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-widest text-zinc-500">
                   <Activity size={10} style={{ color: ecgStroke }} aria-hidden="true" />
-                  gRPC Heartbeat
+                  Live Health Ping
                 </span>
                 <span
                   className="font-mono text-xs font-semibold"
                   style={{ color: ecgStroke }}
                 >
-                  {isDrift ? "612ms · ALERT" : isScanning ? "34ms · PROBE" : "24ms · NOMINAL"}
+                  {isDrift ? "612ms · SLOW" : isScanning ? "34ms · CHECK" : "24ms · HEALTHY"}
                 </span>
               </div>
 
               <svg
-                viewBox="0 0 280 34"
-                className="w-32 sm:w-40 h-8 overflow-visible"
+                viewBox={`0 0 ${ecgWidth} ${ecgHeight}`}
+                className="w-36 sm:w-44 h-8 overflow-visible"
                 aria-hidden="true"
               >
+                <line
+                  x1="2"
+                  y1={ecgHeight * 0.56}
+                  x2={ecgWidth - 6}
+                  y2={ecgHeight * 0.56}
+                  stroke="#27272a"
+                  strokeWidth="1"
+                  strokeDasharray="2 3"
+                />
                 <path
-                  d={ecgPath}
+                  ref={ecgPathRef}
+                  d={initialEcg.lineD}
                   fill="none"
                   stroke={ecgStroke}
-                  strokeWidth="1.8"
-                  strokeOpacity="0.32"
+                  strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
-                <path
-                  d={ecgPath}
-                  fill="none"
-                  stroke={ecgStroke}
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeDasharray="24 40"
-                  className={isDrift ? "animate-svg-flow-fast" : "animate-svg-flow"}
-                  style={{ animationPlayState: playState }}
+                <circle
+                  ref={ecgDotRef}
+                  cx={initialEcg.lastX}
+                  cy={initialEcg.lastY}
+                  r="2.6"
+                  fill={ecgStroke}
                 />
               </svg>
             </div>

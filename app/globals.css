@@ -94,15 +94,6 @@ body {
   }
 }
 
-@keyframes svg-packet-flow {
-  from {
-    stroke-dashoffset: 64;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
 @keyframes diff-scan-line {
   0% {
     opacity: 0;
@@ -140,14 +131,6 @@ body {
 
   .animate-backdrop-fade {
     animation: backdrop-fade 0.18s ease-out both;
-  }
-
-  .animate-svg-flow {
-    animation: svg-packet-flow 1.4s linear infinite;
-  }
-
-  .animate-svg-flow-fast {
-    animation: svg-packet-flow 0.8s linear infinite;
   }
 
   .animate-diff-scan {
