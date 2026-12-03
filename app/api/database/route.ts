@@ -42,14 +42,22 @@ export async function GET() {
           console.warn(`Redis fetch failed for ${server._id}:`, redisErr);
         }
 
-        // Fall back to latest persisted MonitorMetric if Redis cache expired (TTL 1h) or missed
-        let latestMetric: any = null;
-        if (!stats.status) {
-          latestMetric = await MonitorMetric.findOne({ monitorId: server._id })
-            .sort({ timestamp: -1 })
-            .lean()
-            .catch(() => null);
-        }
+        // Fetch last 15 indexed telemetry samples for card sparkline & cache-miss fallback
+        const recentDocs = await MonitorMetric.find({ monitorId: server._id })
+          .sort({ timestamp: -1 })
+          .limit(15)
+          .select('timestamp latencyMs ttfbMs status mode cacheStatus reason')
+          .lean()
+          .catch(() => []);
+
+        const latestMetric: any = recentDocs[0] || null;
+        const recentSamples = [...recentDocs].reverse().map((d: any) => ({
+          timestamp: d.timestamp ? new Date(d.timestamp).toISOString() : new Date().toISOString(),
+          latencyMs: Number(d.latencyMs || 0),
+          ttfbMs: Number(d.ttfbMs || d.latencyMs || 0),
+          status: d.status === 'down' ? ('down' as const) : ('up' as const),
+          mode: String(d.mode || 'baseline'),
+        }));
 
         const parsedLatency =
           stats.latency !== undefined
@@ -79,6 +87,7 @@ export async function GET() {
             ? surgeCfg.events.filter((e: any) => e?.enabled).length
             : 0,
           lastChecked: stats.lastChecked || latestMetric?.timestamp || server.updatedAt,
+          recentSamples,
         };
       })
     );
