@@ -3,6 +3,10 @@ name: Sequential A/B Performance Test
 on:
   workflow_dispatch:
     inputs:
+      run_id:
+        description: 'DriftSeeker correlation UUID'
+        required: false
+        default: ''
       target_repo:
         description: 'Target Repository (e.g., owner/repo)'
         required: true
@@ -14,30 +18,38 @@ on:
         description: 'Candidate branch (Branch B)'
         required: true
       seek_api_url:
-        description: 'Seek Dashboard API URL (e.g., https://your-domain.com)'
+        description: 'Seek Dashboard API URL'
         required: true
-      test_url:
-        description: 'The URL to test (e.g., http://localhost:3000)'
-        required: true
-        default: 'http://localhost:3000'
-      start_command:
-        description: 'Command to start the server (e.g. npm start)'
-        required: true
-        default: 'serve dist -p 3000'
-      build_command:
-        description: 'Command to build the server (e.g. npm run build)'
+      gate_mode:
+        description: 'Evaluation mode (regression-guard or strict-speedup)'
         required: false
-        default: 'npm install --legacy-peer-deps && npm run build --if-present && npm install -g serve'
+        default: 'regression-guard'
+      test_path:
+        description: 'Endpoint path to benchmark (auto or e.g. /health)'
+        required: false
+        default: 'auto'
+      app_port:
+        description: 'Optional application port override'
+        required: false
+        default: ''
+      start_command:
+        description: 'Optional start command override'
+        required: false
+        default: ''
+      build_command:
+        description: 'Optional build command override'
+        required: false
+        default: ''
+
+# Top-level zero permissions: neither job holds repository write scopes
+permissions: {}
 
 jobs:
-  ab-performance-test:
+  # =========================================================================
+  # JOB 1: Untrusted Benchmark Sandbox (NO SECRETS, NO .git CREDENTIALS)
+  # =========================================================================
+  run-benchmark:
     runs-on: ubuntu-latest
-
-    services:
-      mongodb:
-        image: mongo:latest
-        ports:
-          - 27017:27017
 
     steps:
       - name: Validate Workflow Inputs
@@ -45,183 +57,111 @@ jobs:
           INPUT_REPO: ${{ github.event.inputs.target_repo }}
           INPUT_BASE: ${{ github.event.inputs.baseline_branch }}
           INPUT_CAND: ${{ github.event.inputs.candidate_branch }}
-          INPUT_TEST_URL: ${{ github.event.inputs.test_url }}
           INPUT_API_URL: ${{ github.event.inputs.seek_api_url }}
           INPUT_BUILD_CMD: ${{ github.event.inputs.build_command }}
           INPUT_START_CMD: ${{ github.event.inputs.start_command }}
+          INPUT_TEST_PATH: ${{ github.event.inputs.test_path }}
+          INPUT_PORT: ${{ github.event.inputs.app_port }}
         run: |
           node -e '
             const repoRe = /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/;
             const branchRe = /^(?!-)(?!.*\.\.)[a-zA-Z0-9_.-]+(\/[a-zA-Z0-9_.-]+)*$/;
-            const cmdRe = /^[a-zA-Z0-9\s._:/=@&-]+$/;
+            const cmdRe = /^[a-zA-Z0-9\s._:/=@-]+$/;
+            const pathRe = /^(auto|\/[a-zA-Z0-9_./?=&-]*)$/;
             if (!repoRe.test(process.env.INPUT_REPO)) throw new Error("Invalid target_repo");
             if (!branchRe.test(process.env.INPUT_BASE) || !branchRe.test(process.env.INPUT_CAND)) throw new Error("Invalid branch");
-            new URL(process.env.INPUT_TEST_URL);
             new URL(process.env.INPUT_API_URL);
             if (process.env.INPUT_BUILD_CMD && !cmdRe.test(process.env.INPUT_BUILD_CMD)) throw new Error("Unsafe build_command");
-            if (!cmdRe.test(process.env.INPUT_START_CMD)) throw new Error("Unsafe start_command");
+            if (process.env.INPUT_START_CMD && !cmdRe.test(process.env.INPUT_START_CMD)) throw new Error("Unsafe start_command");
+            if (process.env.INPUT_TEST_PATH && !pathRe.test(process.env.INPUT_TEST_PATH)) throw new Error("Invalid test_path");
+            if (process.env.INPUT_PORT && !/^\d{1,5}$/.test(process.env.INPUT_PORT)) throw new Error("Invalid app_port");
           '
 
-      - name: System Setup
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y jq curl
-          npm install -g autocannon wait-on kill-port
+      - name: Checkout DriftSeek Sandbox Scripts
+        uses: actions/checkout@v4
+        with:
+          repository: 'ojaswi1234/drift_seek'
+          path: tools
+          persist-credentials: false
 
-      # ================== BASELINE (BRANCH A) ==================
       - name: Checkout Baseline Branch (A)
         uses: actions/checkout@v4
         with:
           repository: ${{ github.event.inputs.target_repo }}
           ref: ${{ github.event.inputs.baseline_branch }}
           path: baseline
+          persist-credentials: false
 
-      - name: Setup Node for Baseline
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Build Baseline
-        working-directory: ./baseline
-        env:
-          BUILD_COMMAND: ${{ github.event.inputs.build_command }}
-        run: |
-          if [ -d "server" ] && [ -d "client" ]; then
-            echo "==> MERN Stack Detected (server/client) <=="
-            (cd server && npm install --legacy-peer-deps)
-            (cd client && npm install --legacy-peer-deps && npm run build --if-present)
-          elif [ -d "backend" ] && [ -d "frontend" ]; then
-            echo "==> MERN Stack Detected (backend/frontend) <=="
-            (cd backend && npm install --legacy-peer-deps)
-            (cd frontend && npm install --legacy-peer-deps && npm run build --if-present)
-          else
-            echo "==> Single-Process App Detected <=="
-            bash -c "$BUILD_COMMAND"
-          fi
-
-      - name: Start Baseline Server
-        working-directory: ./baseline
-        env:
-          TEST_URL: ${{ github.event.inputs.test_url }}
-          START_COMMAND: ${{ github.event.inputs.start_command }}
-        run: |
-          if [ -d "server" ] && [ -d "client" ]; then
-            npx kill-port 3000 5000 5173 || true
-            (cd server && export PORT=5000 MONGO_URI="mongodb://127.0.0.1:27017/test" MONGODB_URI="mongodb://127.0.0.1:27017/test" && npm start) &
-            (cd client && export PORT=3000 && (npm run dev || npm start || echo "Frontend boot fallback")) &
-            wait-on http://localhost:5000 -t 90000
-            echo "TARGET_TEST_URL=http://localhost:5000" >> $GITHUB_ENV
-            echo "TARGET_PORTS=3000 5000 5173" >> $GITHUB_ENV
-          elif [ -d "backend" ] && [ -d "frontend" ]; then
-            npx kill-port 3000 5000 5173 || true
-            (cd backend && export PORT=5000 MONGO_URI="mongodb://127.0.0.1:27017/test" MONGODB_URI="mongodb://127.0.0.1:27017/test" && npm start) &
-            (cd frontend && export PORT=3000 && (npm run dev || npm start || echo "Frontend boot fallback")) &
-            wait-on http://localhost:5000 -t 90000
-            echo "TARGET_TEST_URL=http://localhost:5000" >> $GITHUB_ENV
-            echo "TARGET_PORTS=3000 5000 5173" >> $GITHUB_ENV
-          else
-            TEST_PORT=$(node -e "const u = new URL(process.env.TEST_URL); console.log(u.port || (u.protocol === 'https:' ? 443 : 80));")
-            npx kill-port "$TEST_PORT" || true
-            bash -c "$START_COMMAND" &
-            wait-on "$TEST_URL" -t 60000
-            echo "TARGET_TEST_URL=$TEST_URL" >> $GITHUB_ENV
-            echo "TARGET_PORTS=$TEST_PORT" >> $GITHUB_ENV
-          fi
-
-      - name: Load Test Baseline (A)
-        run: |
-          echo "Running warm-up on $TARGET_TEST_URL..."
-          autocannon -c 10 -d 5 "$TARGET_TEST_URL"
-          echo "Running Baseline Load Test..."
-          autocannon -c 100 -d 30 -j "$TARGET_TEST_URL" > baseline-results.json
-
-      - name: Stop Baseline Server
-        run: npx kill-port $TARGET_PORTS || true
-
-      # ================== CANDIDATE (BRANCH B) ==================
       - name: Checkout Candidate Branch (B)
         uses: actions/checkout@v4
         with:
           repository: ${{ github.event.inputs.target_repo }}
           ref: ${{ github.event.inputs.candidate_branch }}
           path: candidate
+          persist-credentials: false
 
-      - name: Build Candidate
-        working-directory: ./candidate
+      - name: Install Load Generator
+        run: npm install -g autocannon
+
+      - name: Run Isolated Container Benchmarks (A then B)
         env:
+          RUN_ID: ${{ github.event.inputs.run_id }}
+          TARGET_REPO: ${{ github.event.inputs.target_repo }}
+          BASELINE_BRANCH: ${{ github.event.inputs.baseline_branch }}
+          CANDIDATE_BRANCH: ${{ github.event.inputs.candidate_branch }}
+          GATE_MODE: ${{ github.event.inputs.gate_mode }}
+          TEST_PATH: ${{ github.event.inputs.test_path }}
+          APP_PORT: ${{ github.event.inputs.app_port }}
           BUILD_COMMAND: ${{ github.event.inputs.build_command }}
-        run: |
-          if [ -d "server" ] && [ -d "client" ]; then
-            echo "==> MERN Stack Detected (server/client) <=="
-            (cd server && npm install --legacy-peer-deps)
-            (cd client && npm install --legacy-peer-deps && npm run build --if-present)
-          elif [ -d "backend" ] && [ -d "frontend" ]; then
-            echo "==> MERN Stack Detected (backend/frontend) <=="
-            (cd backend && npm install --legacy-peer-deps)
-            (cd frontend && npm install --legacy-peer-deps && npm run build --if-present)
-          else
-            echo "==> Single-Process App Detected <=="
-            bash -c "$BUILD_COMMAND"
-          fi
-
-      - name: Start Candidate Server
-        working-directory: ./candidate
-        env:
-          TEST_URL: ${{ github.event.inputs.test_url }}
           START_COMMAND: ${{ github.event.inputs.start_command }}
-        run: |
-          if [ -d "server" ] && [ -d "client" ]; then
-            npx kill-port 3000 5000 5173 || true
-            (cd server && export PORT=5000 MONGO_URI="mongodb://127.0.0.1:27017/test" MONGODB_URI="mongodb://127.0.0.1:27017/test" && npm start) &
-            (cd client && export PORT=3000 && (npm run dev || npm start || echo "Frontend boot fallback")) &
-            wait-on http://localhost:5000 -t 90000
-            echo "TARGET_TEST_URL=http://localhost:5000" >> $GITHUB_ENV
-            echo "TARGET_PORTS=3000 5000 5173" >> $GITHUB_ENV
-          elif [ -d "backend" ] && [ -d "frontend" ]; then
-            npx kill-port 3000 5000 5173 || true
-            (cd backend && export PORT=5000 MONGO_URI="mongodb://127.0.0.1:27017/test" MONGODB_URI="mongodb://127.0.0.1:27017/test" && npm start) &
-            (cd frontend && export PORT=3000 && (npm run dev || npm start || echo "Frontend boot fallback")) &
-            wait-on http://localhost:5000 -t 90000
-            echo "TARGET_TEST_URL=http://localhost:5000" >> $GITHUB_ENV
-            echo "TARGET_PORTS=3000 5000 5173" >> $GITHUB_ENV
-          else
-            TEST_PORT=$(node -e "const u = new URL(process.env.TEST_URL); console.log(u.port || (u.protocol === 'https:' ? 443 : 80));")
-            npx kill-port "$TEST_PORT" || true
-            bash -c "$START_COMMAND" &
-            wait-on "$TEST_URL" -t 60000
-            echo "TARGET_TEST_URL=$TEST_URL" >> $GITHUB_ENV
-            echo "TARGET_PORTS=$TEST_PORT" >> $GITHUB_ENV
-          fi
+          BASELINE_DIR: ./baseline
+          CANDIDATE_DIR: ./candidate
+          ARTIFACT_DIR: ./ab-artifacts
+          WORKFLOW_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node tools/scripts/ab-platform/run-sandbox.js
 
-      - name: Load Test Candidate (B)
-        run: |
-          echo "Running warm-up on $TARGET_TEST_URL..."
-          autocannon -c 10 -d 5 "$TARGET_TEST_URL"
-          echo "Running Candidate Load Test..."
-          autocannon -c 100 -d 30 -j "$TARGET_TEST_URL" > candidate-results.json
+      - name: Upload Benchmark JSON Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab-benchmark-results
+          path: ./ab-artifacts/*.json
+          if-no-files-found: ignore
+          retention-days: 1
 
-      - name: Stop Candidate Server
-        run: npx kill-port $TARGET_PORTS || true
+  # =========================================================================
+  # JOB 2: Clean Evaluator (Fresh VM, holds SEEK_API_TOKEN, runs no user code)
+  # =========================================================================
+  evaluate-and-report:
+    needs: run-benchmark
+    if: always()
+    runs-on: ubuntu-latest
 
-      # ================== EVALUATION ==================
-      - name: Checkout Evaluation Script
+    steps:
+      - name: Checkout DriftSeek Evaluator
         uses: actions/checkout@v4
         with:
           repository: 'ojaswi1234/drift_seek'
           path: tools
+          persist-credentials: false
 
-      - name: Evaluate A/B Test Gates
+      - name: Download Benchmark JSON Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ab-benchmark-results
+          path: ./ab-artifacts
+
+      - name: Evaluate Gates & Report Results
         env:
           SEEK_API_TOKEN: ${{ secrets.SEEK_API_TOKEN }}
-          SEEK_API_URL: ${{ github.event.inputs.seek_api_url }}
-          TARGET_REPO: ${{ github.event.inputs.target_repo }}
+          EVAL_API_URL: ${{ github.event.inputs.seek_api_url }}/api/abtest/results
+          EVAL_GITHUB_URL: https://github.com/${{ github.event.inputs.target_repo }}
+          RUN_ID: ${{ github.event.inputs.run_id }}
           BASELINE_BRANCH: ${{ github.event.inputs.baseline_branch }}
           CANDIDATE_BRANCH: ${{ github.event.inputs.candidate_branch }}
+          GATE_MODE: ${{ github.event.inputs.gate_mode }}
         run: |
-          node tools/scripts/ab-platform/evaluate.js \
-            ./baseline-results.json \
-            ./candidate-results.json \
-            "${SEEK_API_URL%/}/api/abtest/results" \
-            "https://github.com/${TARGET_REPO}" \
-            "${BASELINE_BRANCH}" \
-            "${CANDIDATE_BRANCH}"
+          # Normalize trailing slash safely before passing to evaluator
+          export EVAL_API_URL="${{ github.event.inputs.seek_api_url }}"
+          export EVAL_API_URL="${EVAL_API_URL%/}/api/abtest/results"
+          node tools/scripts/ab-platform/evaluate.js ./ab-artifacts
