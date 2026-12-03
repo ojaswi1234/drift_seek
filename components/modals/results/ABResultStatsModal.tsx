@@ -39,6 +39,13 @@ type MetricSet = {
   timeouts?: number;
   non2xx?: number;
   throughputBytesPerSec?: number;
+  avgBytesPerReq?: number;
+  peakMemoryMb?: number;
+  avgCpuPercent?: number;
+  buildTimeMs?: number;
+  bootTimeMs?: number;
+  bundleSizeKb?: number;
+  tailRatio?: number;
 };
 
 type TestMetrics = {
@@ -110,6 +117,13 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
           latency99th: 0,
           successRate: 0,
           non2xx: 0,
+          avgBytesPerReq: 0,
+          peakMemoryMb: 0,
+          avgCpuPercent: 0,
+          buildTimeMs: 0,
+          bootTimeMs: 0,
+          bundleSizeKb: 0,
+          tailRatio: 0,
         },
         candidate: {
           requestsPerSecond: 0,
@@ -119,6 +133,13 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
           latency99th: 0,
           successRate: 0,
           non2xx: 0,
+          avgBytesPerReq: 0,
+          peakMemoryMb: 0,
+          avgCpuPercent: 0,
+          buildTimeMs: 0,
+          bootTimeMs: 0,
+          bundleSizeKb: 0,
+          tailRatio: 0,
         },
         passed: false,
       };
@@ -133,6 +154,13 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
       latency99th: Number(metrics.baselineMetrics?.latency99th || 0),
       successRate: Number(metrics.baselineMetrics?.successRate || 0),
       non2xx: Number(metrics.baselineMetrics?.non2xx || 0),
+      avgBytesPerReq: Number(metrics.baselineMetrics?.avgBytesPerReq || 0),
+      peakMemoryMb: Number(metrics.baselineMetrics?.peakMemoryMb || 0),
+      avgCpuPercent: Number(metrics.baselineMetrics?.avgCpuPercent || 0),
+      buildTimeMs: Number(metrics.baselineMetrics?.buildTimeMs || 0),
+      bootTimeMs: Number(metrics.baselineMetrics?.bootTimeMs || 0),
+      bundleSizeKb: Number(metrics.baselineMetrics?.bundleSizeKb || 0),
+      tailRatio: Number(metrics.baselineMetrics?.tailRatio || 0),
     };
 
     const candidate = {
@@ -143,6 +171,13 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
       latency99th: Number(metrics.candidateMetrics?.latency99th || 0),
       successRate: Number(metrics.candidateMetrics?.successRate || 0),
       non2xx: Number(metrics.candidateMetrics?.non2xx || 0),
+      avgBytesPerReq: Number(metrics.candidateMetrics?.avgBytesPerReq || 0),
+      peakMemoryMb: Number(metrics.candidateMetrics?.peakMemoryMb || 0),
+      avgCpuPercent: Number(metrics.candidateMetrics?.avgCpuPercent || 0),
+      buildTimeMs: Number(metrics.candidateMetrics?.buildTimeMs || 0),
+      bootTimeMs: Number(metrics.candidateMetrics?.bootTimeMs || 0),
+      bundleSizeKb: Number(metrics.candidateMetrics?.bundleSizeKb || 0),
+      tailRatio: Number(metrics.candidateMetrics?.tailRatio || 0),
     };
 
     const parsedDate = data.testedAt ? new Date(data.testedAt) : null;
@@ -361,6 +396,57 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
             />
           </div>
 
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <DeltaStatCard
+              label="Peak RAM"
+              value={
+                normalized.candidate.peakMemoryMb > 0
+                  ? `${toFixedSafe(normalized.candidate.peakMemoryMb)} MB`
+                  : "N/A"
+              }
+              positive={
+                normalized.baseline.peakMemoryMb <= 0 ||
+                normalized.candidate.peakMemoryMb <= normalized.baseline.peakMemoryMb * 1.15
+              }
+            />
+            <DeltaStatCard
+              label="Avg CPU"
+              value={
+                normalized.candidate.avgCpuPercent > 0
+                  ? `${toFixedSafe(normalized.candidate.avgCpuPercent)}%`
+                  : "N/A"
+              }
+              positive={
+                normalized.baseline.avgCpuPercent <= 0 ||
+                normalized.candidate.avgCpuPercent <= normalized.baseline.avgCpuPercent * 1.15
+              }
+            />
+            <DeltaStatCard
+              label="Cold Boot"
+              value={
+                normalized.candidate.bootTimeMs > 0
+                  ? `${Math.round(normalized.candidate.bootTimeMs)} ms`
+                  : "N/A"
+              }
+              positive={
+                normalized.baseline.bootTimeMs <= 0 ||
+                normalized.candidate.bootTimeMs <= normalized.baseline.bootTimeMs * 1.15
+              }
+            />
+            <DeltaStatCard
+              label="Payload Parity"
+              value={
+                normalized.candidate.avgBytesPerReq > 0
+                  ? `${Math.round(normalized.candidate.avgBytesPerReq)} B`
+                  : "N/A"
+              }
+              positive={
+                normalized.baseline.avgBytesPerReq <= 64 ||
+                normalized.candidate.avgBytesPerReq >= normalized.baseline.avgBytesPerReq * 0.25
+              }
+            />
+          </div>
+
           <div className="grid lg:grid-cols-2 gap-6">
             <section className="bg-gray-50 border border-gray-200 rounded-xl p-5">
               <h3 className="font-bold text-gray-800 mb-4">Latency Breakdown (ms)</h3>
@@ -457,6 +543,55 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
                   candidate={normalized.candidate.non2xx}
                   unit="reqs"
                   invertGoal
+                />
+                <MetricRow
+                  label="Tail Amplification (P99/P50)"
+                  baseline={normalized.baseline.tailRatio}
+                  candidate={normalized.candidate.tailRatio}
+                  unit="x"
+                  invertGoal
+                />
+                <MetricRow
+                  label="Peak Memory (RAM)"
+                  baseline={normalized.baseline.peakMemoryMb}
+                  candidate={normalized.candidate.peakMemoryMb}
+                  unit="MB"
+                  invertGoal
+                />
+                <MetricRow
+                  label="Avg CPU Load"
+                  baseline={normalized.baseline.avgCpuPercent}
+                  candidate={normalized.candidate.avgCpuPercent}
+                  unit="%"
+                  invertGoal
+                />
+                <MetricRow
+                  label="Cold-Start Boot Time"
+                  baseline={normalized.baseline.bootTimeMs}
+                  candidate={normalized.candidate.bootTimeMs}
+                  unit="ms"
+                  invertGoal
+                />
+                <MetricRow
+                  label="Build Time"
+                  baseline={normalized.baseline.buildTimeMs}
+                  candidate={normalized.candidate.buildTimeMs}
+                  unit="ms"
+                  invertGoal
+                />
+                <MetricRow
+                  label="Static Bundle Size"
+                  baseline={normalized.baseline.bundleSizeKb}
+                  candidate={normalized.candidate.bundleSizeKb}
+                  unit="KB"
+                  invertGoal
+                />
+                <MetricRow
+                  label="Avg Payload / Req"
+                  baseline={normalized.baseline.avgBytesPerReq}
+                  candidate={normalized.candidate.avgBytesPerReq}
+                  unit="B"
+                  invertGoal={false}
                 />
               </tbody>
             </table>
