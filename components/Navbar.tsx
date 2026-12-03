@@ -26,7 +26,6 @@ const Navbar = () => {
     { id: 'drift', icon: <Search size={24} strokeWidth={1.5} />, label: 'DRIFT_ENGINE', url: '/drift' },
     { id: 'console', icon: <Terminal size={24} strokeWidth={1.5} />, label: 'WEB_SHELL', url: '/console' },
     { id: 'pipelines', icon: <Bot size={24} strokeWidth={1.5} />, label: 'A/B_PIPELINES', url: '/pipelines' },
-    { id: 'profile', icon: <User size={24} strokeWidth={1.5} />, label: 'PROFILE_ACCESS', url: '/profile' },
   ];
 
   return (
