@@ -7,6 +7,7 @@ import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { parseJsonBody, safeTimingEqual } from '@/lib/auth/session';
 import { getAllowedOidcAudiences, verifyGitHubOidcToken, type GitHubOidcClaims } from '@/lib/abtest/oidcVerify';
 import { abTestResultPayloadSchema, parseGitHubRepoUrl } from '@/lib/validation/schemas';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 export async function GET(req: NextRequest) {
   try {
@@ -14,6 +15,14 @@ export async function GET(req: NextRequest) {
     if (!session || !session.user?.email) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 90,
+      keyPrefix: 'rl:ab:results-get',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const { searchParams } = new URL(req.url);
     const filterUrlParam = searchParams.get('url');

@@ -5,6 +5,7 @@ import TeamUser from '@/lib/models/TeamUsers';
 import { NextRequest, NextResponse } from 'next/server';
 import { parseJsonBody } from '@/lib/auth/session';
 import { objectIdSchema, teamUserSchema } from '@/lib/validation/schemas';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
@@ -46,6 +47,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (!session || !session.user?.email) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 30,
+      keyPrefix: 'rl:db:team-mut',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const parsedBody = await parseJsonBody(req);
     if (!parsedBody.ok) {
@@ -93,6 +102,14 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
     if (!session || !session.user?.email) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 30,
+      keyPrefix: 'rl:db:team-mut',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const id = req.nextUrl.searchParams.get('id');
     const idCheck = objectIdSchema.safeParse(id);

@@ -5,6 +5,7 @@ import dbConnect from '@/lib/db_connect';
 import WebServer from '@/lib/models/WebServer';
 import MonitorMetric from '@/lib/models/MonitorMetric';
 import { objectIdSchema } from '@/lib/validation/schemas';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,6 +70,14 @@ export async function GET(
     if (!session || !session.user?.email) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 60,
+      keyPrefix: 'rl:mon:telemetry',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const { id } = await params;
     const idCheck = objectIdSchema.safeParse(id);

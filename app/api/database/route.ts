@@ -11,15 +11,24 @@ import { createMonitorSchema, deleteMonitorSchema } from '@/lib/validation/schem
 import { parseJsonBody } from '@/lib/auth/session';
 import { validateAndResolveUrl } from '@/lib/security/urlValidator';
 import { checkTargetViaGrpc } from '@/lib/grpc_client';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session || !session.user || !session.user.email) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 90,
+      keyPrefix: 'rl:db:monitor-get',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     await dbConnect();
     const [servers, surgeConfigs] = await Promise.all([
@@ -103,6 +112,14 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (!session || !session.user || !session.user.email) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 20,
+      keyPrefix: 'rl:db:monitor-mut',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const parsedBody = await parseJsonBody(req);
     if (!parsedBody.ok) {
@@ -190,6 +207,14 @@ export async function DELETE(req: NextRequest): Promise<Response> {
     if (!session || !session.user || !session.user.email) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 20,
+      keyPrefix: 'rl:db:monitor-mut',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     await dbConnect();
     const { searchParams } = new URL(req.url);

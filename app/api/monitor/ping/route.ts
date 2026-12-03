@@ -8,6 +8,7 @@ import { pingMonitorSchema } from '@/lib/validation/schemas';
 import { checkTargetViaGrpc } from '@/lib/grpc_client';
 import { parseJsonBody, safeTimingEqual } from '@/lib/auth/session';
 import { validateAndResolveUrl } from '@/lib/security/urlValidator';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 export async function POST(req: NextRequest) {
   try {
@@ -20,6 +21,16 @@ export async function POST(req: NextRequest) {
     const session = isInternalAuthorized ? null : await getServerSession(authOptions);
     if (!isInternalAuthorized && !session?.user?.email) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (!isInternalAuthorized && session?.user?.email) {
+      const rl = await applyRateLimit(req, {
+        windowMs: 60_000,
+        maxRequests: 20,
+        keyPrefix: 'rl:mon:ping',
+        identifier: session.user.email,
+      });
+      if (rl.response) return rl.response;
     }
 
     const parsedBody = await parseJsonBody(req);

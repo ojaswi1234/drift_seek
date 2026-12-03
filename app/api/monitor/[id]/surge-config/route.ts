@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { objectIdSchema } from '@/lib/validation/schemas';
 import { parseJsonBody } from '@/lib/auth/session';
 import { computeHistoricalTelemetry } from '@/lib/monitoring/forecaster';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,7 @@ const monitorSettingsSchema = z.object({
 });
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -41,6 +42,14 @@ export async function GET(
     if (!session || !session.user || !session.user.email) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 60,
+      keyPrefix: 'rl:mon:config-get',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const { id } = await params;
     const idCheck = objectIdSchema.safeParse(id);
@@ -107,6 +116,14 @@ export async function POST(
     if (!session || !session.user || !session.user.email) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 30,
+      keyPrefix: 'rl:mon:config-mut',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const { id } = await params;
     const idCheck = objectIdSchema.safeParse(id);

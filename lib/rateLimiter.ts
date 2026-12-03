@@ -154,6 +154,38 @@ export function withRateLimit<TContext = unknown>(
   };
 }
 
+/**
+ * Checks rate limit and returns a ready 429 NextResponse when exceeded (null if allowed).
+ */
+export async function applyRateLimit(
+  request: NextRequest | Request,
+  options: RateLimitOptions
+): Promise<{ response: NextResponse; headers?: undefined } | { response: null; headers: Record<string, string> }> {
+  const result = await rateLimit(request as NextRequest, options);
+  const headers: Record<string, string> = {
+    'X-RateLimit-Limit': result.limit.toString(),
+    'X-RateLimit-Remaining': result.remaining.toString(),
+    'X-RateLimit-Reset': Math.ceil(result.resetTime / 1000).toString(),
+  };
+
+  if (!result.success) {
+    return {
+      response: NextResponse.json(
+        { error: 'Too Many Requests', message: 'Rate limit exceeded. Please wait a moment and try again.' },
+        {
+          status: 429,
+          headers: {
+            ...headers,
+            'Retry-After': (result.retryAfter || Math.ceil(options.windowMs / 1000) || 60).toString(),
+          },
+        }
+      ),
+    };
+  }
+
+  return { response: null, headers };
+}
+
 export const rateLimiters = {
   strict: { windowMs: 60_000, maxRequests: 10, keyPrefix: 'rl:strict' },
   standard: { windowMs: 60_000, maxRequests: 20, keyPrefix: 'rl:standard' },

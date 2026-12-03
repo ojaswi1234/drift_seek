@@ -10,11 +10,12 @@ import { sendTelegramAlert } from '@/lib/mailer';
 import { objectIdSchema } from '@/lib/validation/schemas';
 import { probeTargetUnified } from '@/lib/monitoring/probe';
 import { getMonitoringMode } from '@/lib/monitoring/schedule';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -22,6 +23,14 @@ export async function POST(
     if (!session || !session.user || !session.user.email) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 15,
+      keyPrefix: 'rl:mon:trigger-check',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const { id } = await params;
     const idCheck = objectIdSchema.safeParse(id);

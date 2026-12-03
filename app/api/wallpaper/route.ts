@@ -5,6 +5,7 @@ import dbConnect from '@/lib/db_connect';
 import Wallpaper from '@/lib/models/Wallpaper';
 import { parseJsonBody } from '@/lib/auth/session';
 import { objectIdSchema } from '@/lib/validation/schemas';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 const MAX_WALLPAPER_BYTES = 2 * 1024 * 1024; // 2 MB
 const SAFE_DATA_IMAGE_REGEX = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
@@ -37,6 +38,14 @@ export async function POST(req: Request) {
     if (!session?.user?.email) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 20,
+      keyPrefix: 'rl:wallpaper:mut',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const parsedBody = await parseJsonBody<{ image?: unknown }>(req);
     if (!parsedBody.ok) {
@@ -71,6 +80,14 @@ export async function PUT(req: Request) {
     if (!session?.user?.email) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 20,
+      keyPrefix: 'rl:wallpaper:mut',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const parsedBody = await parseJsonBody<{ id?: unknown; action?: unknown }>(req);
     if (!parsedBody.ok) {
@@ -115,6 +132,14 @@ export async function DELETE(req: Request) {
     if (!session?.user?.email) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 20,
+      keyPrefix: 'rl:wallpaper:mut',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const parsedBody = await parseJsonBody<{ id?: unknown }>(req);
     if (!parsedBody.ok) {

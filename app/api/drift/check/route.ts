@@ -13,6 +13,7 @@ import {
   redactSpecForResponse,
 } from '@/lib/drift/engine';
 import { sendTelegramAlert } from '@/lib/mailer';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,6 +74,14 @@ export async function POST(req: NextRequest) {
         { status: 401 }
       );
     }
+
+    const rl = await applyRateLimit(req, {
+      windowMs: 60_000,
+      maxRequests: 20,
+      keyPrefix: 'rl:drift:check',
+      identifier: session.user.email,
+    });
+    if (rl.response) return rl.response;
 
     const parsedBody = await parseJsonBody(req);
     if (!parsedBody.ok) {

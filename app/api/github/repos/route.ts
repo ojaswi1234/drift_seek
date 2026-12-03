@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { NextRequest, NextResponse } from 'next/server';
 import { getGitHubAccessToken } from '@/lib/auth/session';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -17,6 +18,14 @@ export async function GET(req: NextRequest) {
       { status: 401 }
     );
   }
+
+  const rl = await applyRateLimit(req, {
+    windowMs: 60_000,
+    maxRequests: 30,
+    keyPrefix: 'rl:gh:repos',
+    identifier: session.user?.email || session.user?.username || undefined,
+  });
+  if (rl.response) return rl.response;
 
   try {
     const allRepos: unknown[] = [];

@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { NextRequest, NextResponse } from 'next/server';
 import { getGitHubAccessToken } from '@/lib/auth/session';
+import { applyRateLimit } from '@/lib/rateLimiter';
 
 const SAFE_SEGMENT_REGEX = /^[a-zA-Z0-9_.-]+$/;
 
@@ -19,6 +20,14 @@ export async function GET(request: NextRequest) {
       { status: 401 }
     );
   }
+
+  const rl = await applyRateLimit(request, {
+    windowMs: 60_000,
+    maxRequests: 40,
+    keyPrefix: 'rl:gh:branches',
+    identifier: session.user?.email || session.user?.username || undefined,
+  });
+  if (rl.response) return rl.response;
 
   const { searchParams } = new URL(request.url);
   const owner = searchParams.get('owner')?.trim();
