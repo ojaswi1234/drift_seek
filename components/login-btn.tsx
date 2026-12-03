@@ -30,7 +30,7 @@ export default function AuthModal() {
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="border border-black bg-black text-white px-8 py-3 font-orbitron uppercase cursor-pointer text-xs md:text-sm tracking-widest hover:bg-zinc-800 transition-colors w-full sm:w-auto"
+        className="border border-black bg-black text-white px-8 py-3 font-orbitron uppercase cursor-pointer text-xs md:text-sm tracking-widest hover:bg-zinc-800 active:scale-[0.97] transition-[background-color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black w-full sm:w-auto"
       >
         Sign in
       </button>
@@ -38,7 +38,7 @@ export default function AuthModal() {
       {isOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 md:p-10">
           <div
-            className="absolute inset-0 bg-white/60 backdrop-blur-md"
+            className="animate-backdrop-fade absolute inset-0 bg-white/60 backdrop-blur-md"
             onClick={() => setIsOpen(false)}
           />
 
@@ -46,7 +46,7 @@ export default function AuthModal() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="auth-modal-title"
-            className="relative w-full max-w-lg bg-white text-black border-[3px] border-black p-6 md:p-10 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] md:shadow-[16px_16px_0px_0px_rgba(0,0,0,1)] overflow-y-auto overscroll-contain max-h-[90vh]"
+            className="animate-modal-pop relative w-full max-w-lg bg-white text-black border-[3px] border-black p-6 md:p-10 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] md:shadow-[16px_16px_0px_0px_rgba(0,0,0,1)] overflow-y-auto overscroll-contain max-h-[90vh]"
           >
             <button
               type="button"
@@ -81,7 +81,7 @@ export default function AuthModal() {
               <div className="mt-12 pt-4 border-t border-zinc-100 flex justify-between items-center text-[9px] text-zinc-400 uppercase tracking-widest">
                 <span>Node_Auth_v2</span>
                 <span className="flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-green-500 motion-safe:animate-pulse" />
                   System Online
                 </span>
               </div>
