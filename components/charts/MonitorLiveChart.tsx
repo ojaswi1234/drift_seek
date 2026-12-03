@@ -48,59 +48,78 @@ export interface FullTelemetryPoint {
   cacheStatus: string;
 }
 
-type SparkHealthState = "healthy" | "degraded" | "down" | "pending";
+type SparkHealthState = "healthy" | "degraded" | "down";
 
-function buildSmoothWavePaths(
-  sampleNorms: number[],
+interface WaveParams {
+  amp: number;
+  harmonicAmp: number;
+  cycles: number;
+  speed: number; // radians per 16ms frame
+  centerY: number;
+}
+
+const STATE_WAVE_PARAMS: Record<SparkHealthState, WaveParams> = {
+  healthy: {
+    amp: 7.5,
+    harmonicAmp: 1.8,
+    cycles: Math.PI * 4.5,
+    speed: 0.065,
+    centerY: 20,
+  },
+  degraded: {
+    amp: 13.5,
+    harmonicAmp: 4.0,
+    cycles: Math.PI * 7.5,
+    speed: 0.135,
+    centerY: 19,
+  },
+  down: {
+    amp: 1.2,
+    harmonicAmp: 0.6,
+    cycles: Math.PI * 6,
+    speed: 0.04,
+    centerY: 28,
+  },
+};
+
+function resolveAnime(): typeof anime {
+  if (typeof anime === "function") return anime;
+  const wrapped = anime as unknown as { default?: typeof anime };
+  return wrapped?.default || anime;
+}
+
+function buildFlowingWavePaths(
   width: number,
   height: number,
-  padY: number,
   phase: number,
-  healthState: SparkHealthState
+  params: WaveParams,
+  isDown: boolean
 ): { lineD: string; areaD: string; lastX: number; lastY: number } {
-  const numPts = 28;
-  const xStart = 3;
-  const xEnd = width - 4;
+  const numPts = 36;
+  const xStart = 2;
+  const xEnd = width - 6;
   const spanX = xEnd - xStart;
-  const usableH = height - padY * 2;
-
-  const waveAmp =
-    healthState === "down"
-      ? 0.9
-      : healthState === "degraded"
-        ? 3.8
-        : healthState === "pending"
-          ? 2.2
-          : 2.0;
-  const harmonicAmp = healthState === "degraded" ? 1.5 : 0.4;
-  const cycles = healthState === "degraded" ? Math.PI * 4.2 : Math.PI * 2.6;
-
-  const sampleAt = (t: number): number => {
-    if (sampleNorms.length === 0) return 0.35;
-    if (sampleNorms.length === 1) return sampleNorms[0];
-    const scaled = t * (sampleNorms.length - 1);
-    const i0 = Math.floor(scaled);
-    const i1 = Math.min(sampleNorms.length - 1, i0 + 1);
-    const frac = scaled - i0;
-    return sampleNorms[i0] * (1 - frac) + sampleNorms[i1] * frac;
-  };
 
   const pts: Array<{ x: number; y: number }> = [];
   for (let i = 0; i < numPts; i++) {
     const t = i / (numPts - 1);
     const x = xStart + t * spanX;
-    // Invert vertical axis (higher latency sits higher in sparkline); clamp cleanly inside bounds
-    const baseY =
-      healthState === "down"
-        ? height - padY - 3
-        : height - padY - sampleAt(t) * (usableH * 0.78);
-    // Flowing wave travels forward (left-to-right via (t * cycles - phase)) like water/ray
-    const primary = Math.sin(t * cycles - phase) * waveAmp;
-    const secondary = Math.cos(t * cycles * 1.7 + phase * 2) * harmonicAmp;
-    // Taper gently at right beacon tip so endpoint indicator glides smoothly
-    const edgeEnvelope = 0.85 + 0.15 * Math.sin(t * Math.PI);
-    const rawY = baseY + (primary + secondary) * edgeEnvelope;
-    const y = Math.min(height - 2.5, Math.max(2.5, rawY));
+    let offsetY = 0;
+
+    if (isDown) {
+      // Flatline with sharp periodic fault blips traveling cleanly
+      const faultPos = ((t * 2 + phase / (Math.PI * 2)) % 1 + 1) % 1;
+      const blip = faultPos > 0.45 && faultPos < 0.55 ? -9 * Math.sin(((faultPos - 0.45) / 0.1) * Math.PI) : 0;
+      offsetY = blip + Math.sin(t * params.cycles - phase) * params.amp;
+    } else {
+      const wave1 = Math.sin(t * params.cycles - phase) * params.amp;
+      const wave2 = Math.cos(t * params.cycles * 0.6 + phase * 1.4) * params.harmonicAmp;
+      // Subtle bell taper at the far left edge, flowing cleanly into the live right beacon
+      const edgeScale = 0.55 + 0.45 * Math.sin(t * Math.PI * 0.85 + 0.25);
+      offsetY = (wave1 + wave2) * edgeScale;
+    }
+
+    const y = Math.min(height - 3, Math.max(3, params.centerY + offsetY));
     pts.push({ x, y });
   }
 
@@ -139,9 +158,8 @@ export function MonitorSparkline({
   const beaconDotRef = useRef<SVGCircleElement | null>(null);
   const beaconRingRef = useRef<SVGCircleElement | null>(null);
 
-  const width = 150;
-  const height = 34;
-  const padY = 5;
+  const width = 160;
+  const height = 40;
 
   const latest = points[points.length - 1];
   const effectiveLatency =
@@ -158,9 +176,6 @@ export function MonitorSparkline({
       latest?.status === "down"
     ) {
       return "down";
-    }
-    if (points.length === 0) {
-      return "pending";
     }
     const upLatencies = points
       .filter((p) => p.status !== "down" && Number.isFinite(p.latencyMs))
@@ -179,116 +194,133 @@ export function MonitorSparkline({
     return isLatencySpike ? "degraded" : "healthy";
   }, [isError, status, latest?.status, latest?.mode, effectiveLatency, points]);
 
-  const sampleNorms = useMemo(() => {
-    if (points.length === 0) return [];
-    const maxVal = Math.max(120, ...points.map((p) => p.latencyMs || 0));
-    return points.map((p) => Math.min(1, Math.max(0.08, (p.latencyMs || 0) / maxVal)));
-  }, [points]);
+  // Persistent animation state refs so telemetry updates smoothly morph wave without resetting phase
+  const phaseRef = useRef(0);
+  const currentParamsRef = useRef<WaveParams>({ ...STATE_WAVE_PARAMS.healthy });
+  const healthStateRef = useRef<SparkHealthState>(healthState);
 
   const initialPaths = useMemo(
-    () => buildSmoothWavePaths(sampleNorms, width, height, padY, 0, healthState),
-    [sampleNorms, healthState]
+    () =>
+      buildFlowingWavePaths(
+        width,
+        height,
+        0,
+        STATE_WAVE_PARAMS[healthState],
+        healthState === "down"
+      ),
+    [healthState]
   );
 
-  // Continuous anime.js wave phase + glowing ray sweep driven directly on SVG DOM nodes
+  // Morph wave shape parameters seamlessly using anime.js whenever healthState changes
   useEffect(() => {
-    const waveEl = wavePathRef.current;
-    const areaEl = areaPathRef.current;
-    const gradEl = rayGradRef.current;
-    const dotEl = beaconDotRef.current;
+    healthStateRef.current = healthState;
+    const animeFn = resolveAnime();
+    const paramsObj = currentParamsRef.current;
+    const target = STATE_WAVE_PARAMS[healthState];
+    animeFn.remove(paramsObj);
+    const morphAnim = animeFn({
+      targets: paramsObj,
+      amp: target.amp,
+      harmonicAmp: target.harmonicAmp,
+      cycles: target.cycles,
+      speed: target.speed,
+      centerY: target.centerY,
+      duration: 600,
+      easing: "easeOutCubic",
+    });
+
     const ringEl = beaconRingRef.current;
-    if (!waveEl) return;
-
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (reducedMotion) {
-      waveEl.setAttribute("d", initialPaths.lineD);
-      if (areaEl) areaEl.setAttribute("d", initialPaths.areaD);
-      return;
-    }
-
-    const anims: anime.AnimeInstance[] = [];
-    const flowDriver = { phase: 0 };
-
-    const flowDuration =
-      healthState === "down"
-        ? 900
-        : healthState === "degraded"
-          ? 1150
-          : healthState === "pending"
-            ? 2400
-            : 2800;
-
-    anims.push(
-      anime({
-        targets: flowDriver,
-        phase: Math.PI * 2,
-        duration: flowDuration,
-        easing: "linear",
-        loop: true,
-        update: () => {
-          const next = buildSmoothWavePaths(
-            sampleNorms,
-            width,
-            height,
-            padY,
-            flowDriver.phase,
-            healthState
-          );
-          waveEl.setAttribute("d", next.lineD);
-          if (areaEl) areaEl.setAttribute("d", next.areaD);
-          if (dotEl) {
-            dotEl.setAttribute("cx", next.lastX.toFixed(1));
-            dotEl.setAttribute("cy", next.lastY.toFixed(1));
-          }
-          if (ringEl) {
-            ringEl.setAttribute("cx", next.lastX.toFixed(1));
-            ringEl.setAttribute("cy", next.lastY.toFixed(1));
-          }
-          if (gradEl) {
-            const x1 = Math.round(15 + Math.sin(flowDriver.phase) * 35);
-            const x2 = x1 + 70;
-            gradEl.setAttribute("x1", `${x1}%`);
-            gradEl.setAttribute("x2", `${x2}%`);
-          }
-        },
-      })
-    );
+    const waveEl = wavePathRef.current;
+    const extraAnims: anime.AnimeInstance[] = [];
 
     if (ringEl) {
-      anims.push(
-        anime({
+      animeFn.remove(ringEl);
+      extraAnims.push(
+        animeFn({
           targets: ringEl,
-          r: healthState === "down" ? [2.6, 7.2] : healthState === "degraded" ? [2.4, 6.2] : [2.2, 5.2],
-          opacity: healthState === "down" ? [0.95, 0] : [0.75, 0],
-          duration: healthState === "down" ? 650 : healthState === "degraded" ? 950 : 2200,
+          r: healthState === "down" ? [2.8, 8.5] : healthState === "degraded" ? [2.6, 7.2] : [2.4, 5.8],
+          opacity: healthState === "down" ? [0.95, 0] : [0.8, 0],
+          duration: healthState === "down" ? 650 : healthState === "degraded" ? 900 : 1800,
           easing: "easeOutExpo",
           loop: true,
         })
       );
     }
 
-    if (healthState === "down") {
-      anims.push(
-        anime({
-          targets: waveEl,
-          opacity: [1, 0.35, 1],
-          duration: 650,
-          easing: "easeInOutQuad",
-          loop: true,
-        })
-      );
-    } else {
-      waveEl.style.opacity = "1";
+    if (waveEl) {
+      animeFn.remove(waveEl);
+      if (healthState === "down") {
+        extraAnims.push(
+          animeFn({
+            targets: waveEl,
+            opacity: [1, 0.35, 1],
+            duration: 650,
+            easing: "easeInOutQuad",
+            loop: true,
+          })
+        );
+      } else {
+        waveEl.style.opacity = "1";
+      }
     }
 
     return () => {
-      for (const a of anims) a.pause();
-      anime.remove([waveEl, areaEl, gradEl, dotEl, ringEl].filter(Boolean));
+      morphAnim.pause();
+      for (const a of extraAnims) a.pause();
+      animeFn.remove([paramsObj, ringEl, waveEl].filter(Boolean));
     };
-  }, [sampleNorms, healthState, initialPaths]);
+  }, [healthState]);
+
+  // Always-running continuous anime.js loop flowing like water/ray independently of ping interval
+  useEffect(() => {
+    const waveEl = wavePathRef.current;
+    if (!waveEl) return;
+
+    const animeFn = resolveAnime();
+    const driver = { tick: 0 };
+
+    const loopAnim = animeFn({
+      targets: driver,
+      tick: 1,
+      duration: 1000,
+      easing: "linear",
+      loop: true,
+      update: () => {
+        const w = wavePathRef.current;
+        if (!w) return;
+        const params = currentParamsRef.current;
+        phaseRef.current = (phaseRef.current + params.speed) % (Math.PI * 200);
+
+        const next = buildFlowingWavePaths(
+          width,
+          height,
+          phaseRef.current,
+          params,
+          healthStateRef.current === "down"
+        );
+        w.setAttribute("d", next.lineD);
+        if (areaPathRef.current) areaPathRef.current.setAttribute("d", next.areaD);
+        if (beaconDotRef.current) {
+          beaconDotRef.current.setAttribute("cx", next.lastX.toFixed(1));
+          beaconDotRef.current.setAttribute("cy", next.lastY.toFixed(1));
+        }
+        if (beaconRingRef.current) {
+          beaconRingRef.current.setAttribute("cx", next.lastX.toFixed(1));
+          beaconRingRef.current.setAttribute("cy", next.lastY.toFixed(1));
+        }
+        if (rayGradRef.current) {
+          const sweep = ((phaseRef.current * 14) % 160) - 50;
+          rayGradRef.current.setAttribute("x1", `${sweep.toFixed(0)}%`);
+          rayGradRef.current.setAttribute("x2", `${(sweep + 75).toFixed(0)}%`);
+        }
+      },
+    });
+
+    return () => {
+      loopAnim.pause();
+      animeFn.remove(driver);
+    };
+  }, []);
 
   const theme =
     healthState === "down"
@@ -307,42 +339,34 @@ export function MonitorSparkline({
             badgeClass: "bg-amber-100 text-amber-800",
             badgeText: "SPIKE",
           }
-        : healthState === "pending"
-          ? {
-              stroke: "#0d9488",
-              crest: "#99f6e4",
-              boxClass: "bg-gray-50/80 border-gray-200",
-              badgeClass: "bg-zinc-100 text-zinc-600",
-              badgeText: "FLOW",
-            }
-          : {
-              stroke: "#10b981",
-              crest: "#a7f3d0",
-              boxClass: "bg-gray-50/80 border-gray-100",
-              badgeClass: "bg-emerald-100/80 text-emerald-700",
-              badgeText: "LIVE",
-            };
+        : {
+            stroke: "#10b981",
+            crest: "#a7f3d0",
+            boxClass: "bg-emerald-50/35 border-emerald-100",
+            badgeClass: "bg-emerald-100/80 text-emerald-700",
+            badgeText: "LIVE",
+          };
 
   return (
     <div
-      className={`flex items-center justify-between gap-2 border rounded px-2 py-1 transition-colors duration-300 ${theme.boxClass}`}
+      className={`flex items-center justify-between gap-2 border rounded px-2 py-1.5 transition-colors duration-300 ${theme.boxClass}`}
       title={
         points.length > 0
           ? `State: ${theme.badgeText} • Last ${points.length} checks • Latest: ${effectiveLatency}ms`
-          : `State: ${theme.badgeText} • Live telemetry flow`
+          : `State: ${theme.badgeText} • Continuous telemetry ray`
       }
     >
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-8 overflow-visible"
+        className="w-full h-10 overflow-hidden"
         aria-label="Live monitor flowing wave sparkline"
       >
         <defs>
           <linearGradient id={`area-${safeId}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor={theme.stroke} stopOpacity="0.25" />
+            <stop offset="0%" stopColor={theme.stroke} stopOpacity="0.28" />
             <stop offset="100%" stopColor={theme.stroke} stopOpacity="0.02" />
           </linearGradient>
-          <linearGradient ref={rayGradRef} id={`ray-${safeId}`} x1="0%" y1="0%" x2="80%" y2="0%">
+          <linearGradient ref={rayGradRef} id={`ray-${safeId}`} x1="0%" y1="0%" x2="75%" y2="0%">
             <stop offset="0%" stopColor={theme.stroke} />
             <stop offset="50%" stopColor={theme.crest} />
             <stop offset="100%" stopColor={theme.stroke} />
@@ -354,24 +378,24 @@ export function MonitorSparkline({
           d={initialPaths.lineD}
           fill="none"
           stroke={healthState === "down" ? theme.stroke : `url(#ray-${safeId})`}
-          strokeWidth={healthState === "degraded" ? "2.1" : "1.9"}
+          strokeWidth={healthState === "degraded" ? "2.4" : "2.1"}
           strokeLinecap="round"
           strokeLinejoin="round"
-          strokeDasharray={healthState === "down" ? "5 4" : undefined}
+          strokeDasharray={healthState === "down" ? "6 4" : undefined}
         />
         <circle
           ref={beaconRingRef}
           cx={initialPaths.lastX}
           cy={initialPaths.lastY}
-          r={2.5}
+          r={2.8}
           fill={theme.stroke}
-          opacity="0.7"
+          opacity="0.75"
         />
         <circle
           ref={beaconDotRef}
           cx={initialPaths.lastX}
           cy={initialPaths.lastY}
-          r={2.4}
+          r={2.6}
           fill={theme.stroke}
         />
       </svg>
@@ -380,7 +404,7 @@ export function MonitorSparkline({
           {theme.badgeText}
         </span>
         <span className="text-[9px] font-mono text-gray-500 tabular-nums mt-0.5">
-          {points.length > 0 ? `${points.length}pt` : "WAIT"}
+          {effectiveLatency > 0 ? `${effectiveLatency}ms` : `${points.length}pt`}
         </span>
       </div>
     </div>
