@@ -3,7 +3,10 @@
 import MonitorCard from "@/components/monitorCard";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import WebserverMonitorModal from "@/components/modals/webserver/webserverMonitorModal";
-import SurgePredictionModal from "@/components/modals/webserver/SurgePredictionModal";
+import SurgePredictionModal, {
+  HealthAuditReport,
+  MonitorSettingsConfig,
+} from "@/components/modals/webserver/SurgePredictionModal";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import GlobalLoader from "@/components/GlobalLoader";
@@ -26,71 +29,6 @@ type MonitorSocketPayload = {
   reason: string;
   lastChecked: string;
 };
-
-interface SurgeConfig {
-  monitorId: string;
-  monitorName: string;
-  monitorUrl: string;
-  events: Array<{
-    id: string;
-    name: string;
-    date: string;
-    type: "festival" | "launch" | "holiday" | "custom";
-    description?: string;
-    enabled: boolean;
-  }>;
-  baselineInterval: number;
-  preEventInterval: number;
-  surgeInterval: number;
-  preEventWindowHours: number;
-  surgeWindowHours: number;
-  telegramEnabled: boolean;
-  actionOnlyOnScheduledDays: boolean;
-  activeDaysOfWeek: number[];
-  autoReadinessAlert: boolean;
-  useBlackboxProbe: boolean;
-  telegramChatId?: string;
-  readinessChecks: {
-    cdn: boolean;
-    compression: boolean;
-    protocol: boolean;
-    cacheHeaders: boolean;
-    sslExpiry: boolean;
-  };
-}
-
-interface ReadinessReport {
-  score: number;
-  checks: Array<{
-    name: string;
-    passed: boolean;
-    message: string;
-    severity: "info" | "warning" | "critical";
-  }>;
-  recommendations: string[];
-  predictedPeakMultiplier?: number;
-  crashProbability?: number;
-  forecastBasis?: "historical-telemetry" | "heuristic";
-  telemetry?: {
-    sampleCount: number;
-    baselineTtfbMs: number | null;
-    recentTtfbMs: number | null;
-    jitterMs: number | null;
-    p95LatencyMs: number | null;
-    errorRatePercent: number;
-    ttfbGrowthRatio: number | null;
-    lastCacheStatus: string;
-    telemetrySource: "prometheus" | "blackbox" | "mongodb-history" | "heuristic";
-    recentSamples: Array<{
-      timestamp: string;
-      latencyMs: number;
-      ttfbMs: number;
-      status: "up" | "down";
-      mode: string;
-      cacheStatus: string;
-    }>;
-  };
-}
 
 function mergeLiveMetricIntoServer(
   server: any,
@@ -139,9 +77,7 @@ export default function Page() {
   const socketRef = useRef<Socket | null>(null);
 
   const [isSurgeModalOpen, setIsSurgeModalOpen] = useState(false);
-  const [surgeModalTab, setSurgeModalTab] = useState<
-    "telemetry" | "config" | "readiness" | "timeline"
-  >("telemetry");
+  const [surgeModalTab, setSurgeModalTab] = useState<"telemetry" | "config">("telemetry");
   const [selectedMonitor, setSelectedMonitor] = useState<{
     id: string;
     name?: string;
@@ -325,7 +261,7 @@ export default function Page() {
 
   const handleOpenSurgeModal = (
     monitor: { id: string; name?: string; url: string },
-    initialTab: "telemetry" | "config" | "readiness" | "timeline" = "telemetry"
+    initialTab: "telemetry" | "config" = "telemetry"
   ) => {
     setSelectedMonitor(monitor);
     setSurgeModalTab(initialTab);
@@ -337,7 +273,10 @@ export default function Page() {
     setSelectedMonitor(null);
   };
 
-  const handleSaveSurgeConfig = async (monitorId: string, config: Partial<SurgeConfig>) => {
+  const handleSaveSurgeConfig = async (
+    monitorId: string,
+    config: Partial<MonitorSettingsConfig>
+  ) => {
     const res = await fetch(`/api/monitor/${monitorId}/surge-config`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -350,13 +289,8 @@ export default function Page() {
         server._id === monitorId
           ? {
               ...server,
-              actionOnlyOnScheduledDays: Boolean(config.actionOnlyOnScheduledDays),
-              activeDaysOfWeek: Array.isArray(config.activeDaysOfWeek)
-                ? config.activeDaysOfWeek
-                : server.activeDaysOfWeek,
-              scheduledEventCount: Array.isArray(config.events)
-                ? config.events.filter((e) => e.enabled).length
-                : server.scheduledEventCount,
+              checkIntervalMinutes:
+                config.checkIntervalMinutes ?? server.checkIntervalMinutes,
             }
           : server
       )
@@ -365,13 +299,13 @@ export default function Page() {
 
   const handleGenerateReadinessReport = async (
     monitorId: string
-  ): Promise<ReadinessReport | null> => {
+  ): Promise<HealthAuditReport | null> => {
     const res = await fetch(`/api/monitor/${monitorId}/readiness-report`, {
       method: "POST",
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || "Failed to generate report");
-    return data as ReadinessReport;
+    if (!res.ok) throw new Error(data.message || "Failed to run health audit");
+    return data as HealthAuditReport;
   };
 
   const handleTriggerCheck = async (monitorId: string): Promise<void> => {
@@ -649,8 +583,7 @@ export default function Page() {
                       latency={server.latency}
                       ttfbMs={server.ttfbMs}
                       cacheStatus={server.cacheStatus}
-                      actionOnlyOnScheduledDays={server.actionOnlyOnScheduledDays}
-                      scheduledEventCount={server.scheduledEventCount}
+                      checkIntervalMinutes={server.checkIntervalMinutes}
                       lastChecked={server.lastChecked}
                       recentSamples={server.recentSamples}
                       onCheck={handleTriggerCheck}

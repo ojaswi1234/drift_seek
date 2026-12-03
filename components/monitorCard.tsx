@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Activity, Globe, Clock, Trash2, PlayCircle, AlertTriangle, Zap } from 'lucide-react';
+import { Activity, Globe, Clock, Trash2, PlayCircle, AlertTriangle, Bell } from 'lucide-react';
 import { MonitorSparkline, SparklinePoint } from '@/components/charts/MonitorLiveChart';
 
 interface MonitorCardProps {
@@ -11,15 +11,14 @@ interface MonitorCardProps {
   latency?: number;
   ttfbMs?: number;
   cacheStatus?: string;
-  actionOnlyOnScheduledDays?: boolean;
-  scheduledEventCount?: number;
+  checkIntervalMinutes?: number;
   lastChecked?: string;
   recentSamples?: SparklinePoint[];
   onDelete?: (id: string) => void;
   onCheck?: (id: string) => void | Promise<void>;
   onOpenSurgeModal?: (
     monitor: { id: string; name?: string; url: string },
-    initialTab?: 'telemetry' | 'config' | 'readiness' | 'timeline'
+    initialTab?: 'telemetry' | 'config'
   ) => void;
 }
 
@@ -51,8 +50,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
   latency,
   ttfbMs,
   cacheStatus,
-  actionOnlyOnScheduledDays,
-  scheduledEventCount,
+  checkIntervalMinutes,
   lastChecked,
   recentSamples,
   onDelete,
@@ -203,11 +201,9 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
             <Clock size={12} className="shrink-0" />
             <span className="truncate">{formatLastChecked(lastChecked)}</span>
           </div>
-          {(actionOnlyOnScheduledDays || (scheduledEventCount && scheduledEventCount > 0)) && (
+          {typeof checkIntervalMinutes === 'number' && checkIntervalMinutes > 0 && (
             <span className="text-[10px] text-gray-500 font-mono mt-0.5 truncate">
-              {actionOnlyOnScheduledDays ? '24/7 Silent • Day-Gated' : ''}
-              {actionOnlyOnScheduledDays && scheduledEventCount ? ' • ' : ''}
-              {scheduledEventCount ? `${scheduledEventCount} Event${scheduledEventCount > 1 ? 's' : ''}` : ''}
+              Every {checkIntervalMinutes}m
             </span>
           )}
         </div>
@@ -239,10 +235,10 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
               onOpenSurgeModal?.({ id, name, url }, 'config');
             }}
             className="p-2 text-gray-500 hover:text-black hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
-            title="Surge Prediction & Readiness"
-            aria-label="Surge Prediction & Readiness"
+            title="Alerts & Diagnostics"
+            aria-label="Alerts & Diagnostics"
           >
-            <Zap size={16} />
+            <Bell size={16} />
           </button>
           <button
             type="button"
@@ -267,7 +263,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
           }}
           className="text-[10px] text-gray-500 hover:text-black font-mono uppercase tracking-wider cursor-pointer"
         >
-          Surge config
+          Alerts &amp; rules
         </button>
       </div>
     </div>
