@@ -1,4 +1,10 @@
 import Dockerode from 'dockerode';
+import YAML from 'yaml';
+
+export interface OwnerContext {
+  email?: string | null;
+  username?: string | null;
+}
 
 export interface LiveContainerSummary {
   id: string;
@@ -11,8 +17,25 @@ export interface LiveContainerSummary {
 
 export interface ParsedDockerSpec {
   sourceType: 'dockerfile' | 'compose';
+  resolvedServiceName?: string | null;
   image: string | null;
   env: Record<string, string>;
+  passthroughEnvKeys: string[];
+  envFiles: string[];
+  ports: string[];
+  workdir: string | null;
+  memoryLimitMb: number | null;
+  cpus: number | null;
+}
+
+export interface RedactedDockerSpec {
+  sourceType: 'dockerfile' | 'compose';
+  resolvedServiceName?: string | null;
+  image: string | null;
+  envKeys: string[];
+  envCount: number;
+  passthroughEnvKeys: string[];
+  envFiles: string[];
   ports: string[];
   workdir: string | null;
   memoryLimitMb: number | null;
@@ -29,6 +52,7 @@ export interface LiveContainerConfig {
   workdir: string | null;
   memoryLimitMb: number | null;
   cpus: number | null;
+  labels: Record<string, string>;
 }
 
 export interface DriftItem {
@@ -47,19 +71,62 @@ export interface DriftComparisonReport {
   drifts: DriftItem[];
 }
 
-const SENSITIVE_KEY_REGEX = /(SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|PRIVATE_KEY|AUTH|CREDENTIAL|URI)/i;
+const SENSITIVE_KEY_REGEX =
+  /(SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH|CREDENTIAL|URI|DSN|CONN|CONNECTION|SALT|CERT|PEM|WEBHOOK|SIGNING|COOKIE|SESSION|PRIVATE|DATABASE_URL|REDIS_URL|MONGO_URL|MONGODB_URL|POSTGRES_URL|MYSQL_URL|PAT)/i;
 
-// Runtime environment variables injected automatically by OS/Node/Docker rather than Dockerfile
+// Runtime environment variables injected automatically by OS/runtime base images rather than app Dockerfile
 const IGNORED_RUNTIME_ENV_KEYS = new Set([
   'PATH',
   'HOSTNAME',
   'HOME',
   'TERM',
-  'NODE_VERSION',
-  'YARN_VERSION',
   'SHLVL',
   'PWD',
   '_',
+  'LANG',
+  'LC_ALL',
+  'TZ',
+  'GPG_KEY',
+  'DEBIAN_FRONTEND',
+  // Node / JS
+  'NODE_VERSION',
+  'YARN_VERSION',
+  'NPM_CONFIG_LOGLEVEL',
+  'PNPM_HOME',
+  // Python
+  'PYTHON_VERSION',
+  'PYTHON_PIP_VERSION',
+  'PYTHON_SETUPTOOLS_VERSION',
+  'PYTHON_GET_PIP_URL',
+  'PYTHON_GET_PIP_SHA256',
+  'PIP_VERSION',
+  'PYTHONDONTWRITEBYTECODE',
+  // Go / Rust / Java / Ruby / PHP
+  'GOLANG_VERSION',
+  'GOPATH',
+  'GOCACHE',
+  'RUST_VERSION',
+  'CARGO_HOME',
+  'RUSTUP_HOME',
+  'JAVA_HOME',
+  'JAVA_VERSION',
+  'RUBY_MAJOR',
+  'RUBY_VERSION',
+  'GEM_HOME',
+  'BUNDLE_SILENCE_ROOT_WARNING',
+  'PHP_VERSION',
+  'PHPIZE_DEPS',
+  // Common DB / Proxy runtime defaults
+  'NGINX_VERSION',
+  'NJS_VERSION',
+  'PKG_RELEASE',
+  'PG_MAJOR',
+  'PG_VERSION',
+  'PGDATA',
+  'GOSU_VERSION',
+  'REDIS_VERSION',
+  'REDIS_DOWNLOAD_URL',
+  'REDIS_DOWNLOAD_SHA',
 ]);
 
 function createDockerClient(): Dockerode {
@@ -88,16 +155,53 @@ function createDockerClient(): Dockerode {
   return new Dockerode({ socketPath: '/var/run/docker.sock' });
 }
 
-export async function listLiveContainers(): Promise<{
+function isContainerOwnedByUser(
+  labels: Record<string, string> | undefined,
+  containerName: string,
+  owner?: OwnerContext
+): boolean {
+  const cleanEmail = owner?.email?.trim().toLowerCase() || '';
+  const cleanUser = owner?.username?.trim().toLowerCase() || '';
+  const labelOwner = (labels?.['driftseek.owner'] || '').trim().toLowerCase();
+
+  // If explicitly labeled with an owner, only that owner may list/inspect it
+  if (labelOwner) {
+    return Boolean(
+      (cleanEmail && labelOwner === cleanEmail) || (cleanUser && labelOwner === cleanUser)
+    );
+  }
+
+  // Never expose another user's terminal shell sandbox containers
+  if (containerName.startsWith('drift_shell_')) {
+    return false;
+  }
+
+  // In production, unlabeled containers are hidden unless explicitly opted in for single-tenant self-hosting
+  if (process.env.NODE_ENV === 'production') {
+    return process.env.DRIFT_ALLOW_UNLABELED_CONTAINERS === 'true';
+  }
+
+  // In local development, allow inspecting local Docker Desktop containers
+  return true;
+}
+
+export async function listLiveContainers(owner?: OwnerContext): Promise<{
   dockerAvailable: boolean;
   containers: LiveContainerSummary[];
+  restrictedByTenantPolicy?: boolean;
   error?: string;
 }> {
   const docker = createDockerClient();
   try {
     await docker.ping();
     const list = await docker.listContainers({ all: true });
-    const containers: LiveContainerSummary[] = list.map((c) => ({
+    const filtered = list.filter((c) => {
+      const name = (c.Names?.[0] || c.Id.slice(0, 12)).replace(/^\//, '');
+      const labels = (c as unknown as { Labels?: Record<string, string> }).Labels;
+      return isContainerOwnedByUser(labels, name, owner);
+    });
+
+    const containers: LiveContainerSummary[] = filtered.map((c) => ({
       id: c.Id,
       shortId: c.Id.slice(0, 12),
       name: (c.Names?.[0] || c.Id.slice(0, 12)).replace(/^\//, ''),
@@ -105,7 +209,12 @@ export async function listLiveContainers(): Promise<{
       state: c.State,
       status: c.Status,
     }));
-    return { dockerAvailable: true, containers };
+
+    return {
+      dockerAvailable: true,
+      containers,
+      restrictedByTenantPolicy: list.length > 0 && containers.length === 0,
+    };
   } catch (err) {
     return {
       dockerAvailable: false,
@@ -118,12 +227,47 @@ export async function listLiveContainers(): Promise<{
   }
 }
 
-export async function inspectLiveContainer(containerId: string): Promise<LiveContainerConfig> {
-  const docker = createDockerClient();
-  const info = await docker.getContainer(containerId).inspect();
+function extractCpus(hostConfig: Record<string, unknown> | undefined): number | null {
+  if (!hostConfig) return null;
+  const nanoCpus = Number(hostConfig.NanoCpus || 0);
+  if (Number.isFinite(nanoCpus) && nanoCpus > 0) {
+    return Number((nanoCpus / 1e9).toFixed(2));
+  }
+  const cpuQuota = Number(hostConfig.CpuQuota || 0);
+  const cpuPeriod = Number(hostConfig.CpuPeriod || 0) || 100000;
+  if (Number.isFinite(cpuQuota) && cpuQuota > 0 && cpuPeriod > 0) {
+    return Number((cpuQuota / cpuPeriod).toFixed(2));
+  }
+  return null;
+}
 
+/**
+ * Normalizes a raw `docker inspect` object (from dockerode or uploaded CLI JSON)
+ * into a structured LiveContainerConfig.
+ */
+export function parseRawInspectPayload(rawInput: unknown): LiveContainerConfig {
+  const candidate = Array.isArray(rawInput) ? rawInput[0] : rawInput;
+  if (!candidate || typeof candidate !== 'object') {
+    throw new Error('Invalid docker inspect JSON: expected container object or array.');
+  }
+
+  const info = candidate as Record<string, unknown>;
+  const config = (info.Config && typeof info.Config === 'object' ? info.Config : {}) as Record<
+    string,
+    unknown
+  >;
+  const hostConfig = (
+    info.HostConfig && typeof info.HostConfig === 'object' ? info.HostConfig : {}
+  ) as Record<string, unknown>;
+  const state = (info.State && typeof info.State === 'object' ? info.State : {}) as Record<
+    string,
+    unknown
+  >;
+
+  const envList = Array.isArray(config.Env) ? config.Env : [];
   const env: Record<string, string> = {};
-  for (const entry of info.Config?.Env || []) {
+  for (const entry of envList) {
+    if (typeof entry !== 'string') continue;
     const eqIdx = entry.indexOf('=');
     if (eqIdx > 0) {
       const key = entry.slice(0, eqIdx).trim();
@@ -135,29 +279,63 @@ export async function inspectLiveContainer(containerId: string): Promise<LiveCon
   }
 
   const portSet = new Set<string>();
-  for (const key of Object.keys(info.Config?.ExposedPorts || {})) {
+  const exposedPorts =
+    config.ExposedPorts && typeof config.ExposedPorts === 'object'
+      ? (config.ExposedPorts as Record<string, unknown>)
+      : {};
+  for (const key of Object.keys(exposedPorts)) {
     const portNum = key.split('/')[0];
-    if (portNum) portSet.add(portNum);
+    if (/^\d+$/.test(portNum)) portSet.add(portNum);
   }
-  for (const key of Object.keys(info.HostConfig?.PortBindings || {})) {
+  const portBindings =
+    hostConfig.PortBindings && typeof hostConfig.PortBindings === 'object'
+      ? (hostConfig.PortBindings as Record<string, unknown>)
+      : {};
+  for (const key of Object.keys(portBindings)) {
     const portNum = key.split('/')[0];
-    if (portNum) portSet.add(portNum);
+    if (/^\d+$/.test(portNum)) portSet.add(portNum);
   }
 
-  const memBytes = info.HostConfig?.Memory || 0;
-  const nanoCpus = info.HostConfig?.NanoCpus || 0;
+  const labelsRaw =
+    config.Labels && typeof config.Labels === 'object'
+      ? (config.Labels as Record<string, unknown>)
+      : {};
+  const labels: Record<string, string> = {};
+  for (const [k, v] of Object.entries(labelsRaw)) {
+    if (typeof v === 'string') labels[k] = v;
+  }
+
+  const id = typeof info.Id === 'string' && info.Id ? info.Id : 'snapshot';
+  const rawName = typeof info.Name === 'string' && info.Name ? info.Name : id.slice(0, 12);
+  const memBytes = Number(hostConfig.Memory || 0);
 
   return {
-    id: info.Id,
-    name: (info.Name || info.Id.slice(0, 12)).replace(/^\//, ''),
-    image: info.Config?.Image || '',
-    running: Boolean(info.State?.Running),
+    id,
+    name: rawName.replace(/^\//, ''),
+    image: typeof config.Image === 'string' ? config.Image : '',
+    running: Boolean(state.Running ?? true),
     env,
-    ports: Array.from(portSet).sort(),
-    workdir: info.Config?.WorkingDir || null,
-    memoryLimitMb: memBytes > 0 ? Math.round(memBytes / (1024 * 1024)) : null,
-    cpus: nanoCpus > 0 ? Number((nanoCpus / 1e9).toFixed(2)) : null,
+    ports: Array.from(portSet).sort((a, b) => Number(a) - Number(b)),
+    workdir: typeof config.WorkingDir === 'string' && config.WorkingDir ? config.WorkingDir : null,
+    memoryLimitMb: Number.isFinite(memBytes) && memBytes > 0 ? Math.round(memBytes / (1024 * 1024)) : null,
+    cpus: extractCpus(hostConfig),
+    labels,
   };
+}
+
+export async function inspectLiveContainer(
+  containerId: string,
+  owner?: OwnerContext
+): Promise<LiveContainerConfig> {
+  const docker = createDockerClient();
+  const info = await docker.getContainer(containerId).inspect();
+  const parsed = parseRawInspectPayload(info);
+
+  if (!isContainerOwnedByUser(parsed.labels, parsed.name, owner)) {
+    throw new Error('Forbidden: container does not belong to your account.');
+  }
+
+  return parsed;
 }
 
 function unquote(val: string): string {
@@ -171,38 +349,105 @@ function unquote(val: string): string {
   return trimmed;
 }
 
+function stripInlineComment(line: string): string {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle && line[i - 1] !== '\\') inDouble = !inDouble;
+    else if (ch === '#' && !inSingle && !inDouble && (i === 0 || /\s/.test(line[i - 1]))) {
+      return line.slice(0, i).trim();
+    }
+  }
+  return line.trim();
+}
+
+function addPortToken(token: string, portSet: Set<string>): void {
+  const base = token.split('/')[0].trim();
+  if (/^\d+$/.test(base)) {
+    portSet.add(base);
+    return;
+  }
+  const rangeMatch = base.match(/^(\d+)-(\d+)$/);
+  if (rangeMatch) {
+    const start = Number(rangeMatch[1]);
+    const end = Number(rangeMatch[2]);
+    if (end >= start && end - start <= 50) {
+      for (let p = start; p <= end; p++) {
+        portSet.add(String(p));
+      }
+    }
+  }
+}
+
+function interpolateVars(value: string, vars: Record<string, string>): string {
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (full, braced, fallback, bare) => {
+    const key = braced || bare;
+    if (key in vars && vars[key] !== '') {
+      return vars[key];
+    }
+    if (fallback !== undefined) {
+      return fallback;
+    }
+    return full;
+  });
+}
+
 export function parseDockerfileConfig(content: string): ParsedDockerSpec {
-  const env: Record<string, string> = {};
-  const portSet = new Set<string>();
+  const globalArgs: Record<string, string> = {};
+  let stageArgs: Record<string, string> = {};
+  let env: Record<string, string> = {};
+  let portSet = new Set<string>();
   let image: string | null = null;
   let workdir: string | null = null;
+  let seenFrom = false;
 
   // Join line continuations (`\`)
   const normalized = content.replace(/\\\r?\n\s*/g, ' ');
   const lines = normalized.split(/\r?\n/);
 
   for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const line = stripInlineComment(trimmed);
+    if (!line) continue;
 
     const fromMatch = line.match(/^FROM\s+(?:--platform=\S+\s+)?([^\s]+)(?:\s+AS\s+\S+)?/i);
     if (fromMatch) {
-      image = fromMatch[1];
+      // Final runtime container corresponds to the last FROM stage in multi-stage builds
+      seenFrom = true;
+      stageArgs = { ...globalArgs };
+      env = {};
+      portSet = new Set<string>();
+      workdir = null;
+      image = interpolateVars(fromMatch[1], globalArgs);
+      continue;
+    }
+
+    const argMatch = line.match(/^ARG\s+([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?$/i);
+    if (argMatch) {
+      const argKey = argMatch[1];
+      const argVal = argMatch[2] !== undefined ? unquote(argMatch[2]) : '';
+      if (!seenFrom) {
+        globalArgs[argKey] = argVal;
+      } else {
+        stageArgs[argKey] = interpolateVars(argVal, { ...stageArgs, ...env });
+      }
       continue;
     }
 
     const workdirMatch = line.match(/^WORKDIR\s+(.+)$/i);
     if (workdirMatch) {
-      workdir = unquote(workdirMatch[1]);
+      workdir = interpolateVars(unquote(workdirMatch[1]), { ...stageArgs, ...env });
       continue;
     }
 
     const exposeMatch = line.match(/^EXPOSE\s+(.+)$/i);
     if (exposeMatch) {
-      const tokens = exposeMatch[1].split(/\s+/);
-      for (const t of tokens) {
-        const port = t.split('/')[0].trim();
-        if (/^\d+$/.test(port)) portSet.add(port);
+      const resolved = interpolateVars(exposeMatch[1], { ...stageArgs, ...env });
+      for (const t of resolved.split(/\s+/)) {
+        addPortToken(t, portSet);
       }
       continue;
     }
@@ -211,16 +456,16 @@ export function parseDockerfileConfig(content: string): ParsedDockerSpec {
     if (envMatch) {
       const rest = envMatch[1].trim();
       if (rest.includes('=')) {
-        const pairRegex = /([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s]+)/g;
+        const pairRegex = /([A-Za-z_][A-Za-z0-9_]*)=("(?:\\.|[^"])*"|'(?:\\.|[^'])*'|[^\s]+)/g;
         let match;
         while ((match = pairRegex.exec(rest)) !== null) {
-          env[match[1]] = unquote(match[2]);
+          env[match[1]] = interpolateVars(unquote(match[2]), { ...stageArgs, ...env });
         }
       } else {
         const spaceIdx = rest.search(/\s/);
         if (spaceIdx > 0) {
           const key = rest.slice(0, spaceIdx).trim();
-          const val = unquote(rest.slice(spaceIdx + 1));
+          const val = interpolateVars(unquote(rest.slice(spaceIdx + 1)), { ...stageArgs, ...env });
           if (key) env[key] = val;
         }
       }
@@ -231,127 +476,202 @@ export function parseDockerfileConfig(content: string): ParsedDockerSpec {
     sourceType: 'dockerfile',
     image,
     env,
-    ports: Array.from(portSet).sort(),
+    passthroughEnvKeys: [],
+    envFiles: [],
+    ports: Array.from(portSet).sort((a, b) => Number(a) - Number(b)),
     workdir,
     memoryLimitMb: null,
     cpus: null,
   };
 }
 
-function parseMemoryMb(raw: string): number | null {
-  const match = raw.trim().toLowerCase().match(/^(\d+(?:\.\d+)?)\s*(b|k|kb|m|mb|g|gb)?$/);
+function parseMemoryMb(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return Math.round(raw / (1024 * 1024));
+  }
+  if (typeof raw !== 'string') return null;
+  const match = raw.trim().toLowerCase().match(/^(\d+(?:\.\d+)?)\s*(b|k|kb|kib|m|mb|mib|g|gb|gib)?$/);
   if (!match) return null;
   const num = Number(match[1]);
   const unit = match[2] || 'b';
-  if (unit === 'g' || unit === 'gb') return Math.round(num * 1024);
-  if (unit === 'm' || unit === 'mb') return Math.round(num);
-  if (unit === 'k' || unit === 'kb') return Math.round(num / 1024);
+  if (unit.startsWith('g')) return Math.round(num * 1024);
+  if (unit.startsWith('m')) return Math.round(num);
+  if (unit.startsWith('k')) return Math.round(num / 1024);
   return Math.round(num / (1024 * 1024));
 }
 
-export function parseComposeConfig(content: string, serviceName?: string): ParsedDockerSpec {
+function normalizeDockerImageName(image: string): string {
+  let clean = image.trim().toLowerCase();
+  clean = clean.replace(/^docker\.io\/library\//, '').replace(/^docker\.io\//, '');
+  if (!clean.includes(':') && !clean.includes('@')) {
+    clean = `${clean}:latest`;
+  }
+  return clean;
+}
+
+export function parseComposeConfig(
+  content: string,
+  serviceName?: string,
+  containerHint?: { name?: string; image?: string }
+): ParsedDockerSpec {
+  const doc = YAML.parse(content) as Record<string, unknown> | null;
+  const services =
+    doc && typeof doc === 'object' && doc.services && typeof doc.services === 'object'
+      ? (doc.services as Record<string, Record<string, unknown>>)
+      : {};
+
+  const serviceKeys = Object.keys(services);
+  let targetKey: string | null = null;
+
+  if (serviceName && services[serviceName]) {
+    targetKey = serviceName;
+  } else if (containerHint) {
+    const hintName = (containerHint.name || '').toLowerCase();
+    const hintImage = containerHint.image ? normalizeDockerImageName(containerHint.image) : '';
+    targetKey =
+      serviceKeys.find((k) => {
+        const svc = services[k] || {};
+        const cName = typeof svc.container_name === 'string' ? svc.container_name.toLowerCase() : '';
+        const svcImg = typeof svc.image === 'string' ? normalizeDockerImageName(svc.image) : '';
+        return (
+          (hintName && (cName === hintName || k.toLowerCase() === hintName)) ||
+          (hintImage && svcImg && svcImg === hintImage)
+        );
+      }) || null;
+  }
+  if (!targetKey && serviceKeys.length > 0) {
+    targetKey = serviceKeys[0];
+  }
+
+  const svc = targetKey ? services[targetKey] || {} : {};
   const env: Record<string, string> = {};
+  const passthroughSet = new Set<string>();
+  const envFiles: string[] = [];
   const portSet = new Set<string>();
-  let image: string | null = null;
-  let memoryLimitMb: number | null = null;
-  let cpus: number | null = null;
 
-  const lines = content.split(/\r?\n/);
-  let inServices = false;
-  let currentService: string | null = null;
-  let targetService: string | null = serviceName || null;
-  let activeSection: 'env' | 'ports' | 'limits' | null = null;
-
-  for (const rawLine of lines) {
-    if (!rawLine.trim() || rawLine.trim().startsWith('#')) continue;
-    const indent = rawLine.search(/\S/);
-    const trimmed = rawLine.trim();
-
-    if (indent === 0) {
-      inServices = trimmed === 'services:';
-      currentService = null;
-      activeSection = null;
-      continue;
+  // Parse environment (array or object)
+  if (Array.isArray(svc.environment)) {
+    for (const item of svc.environment) {
+      if (typeof item !== 'string') continue;
+      const eq = item.indexOf('=');
+      if (eq > 0) {
+        env[item.slice(0, eq).trim()] = item.slice(eq + 1);
+      } else if (item.trim()) {
+        passthroughSet.add(item.trim());
+      }
     }
-
-    if (!inServices) continue;
-
-    if (indent === 2 && trimmed.endsWith(':')) {
-      currentService = trimmed.slice(0, -1).trim();
-      if (!targetService) targetService = currentService;
-      activeSection = null;
-      continue;
-    }
-
-    if (!currentService || currentService !== targetService) continue;
-
-    if (indent <= 4) {
-      if (trimmed.startsWith('image:')) {
-        image = unquote(trimmed.slice(6));
-        activeSection = null;
-      } else if (trimmed === 'environment:') {
-        activeSection = 'env';
-      } else if (trimmed === 'ports:') {
-        activeSection = 'ports';
-      } else if (trimmed.startsWith('mem_limit:')) {
-        memoryLimitMb = parseMemoryMb(unquote(trimmed.slice(10)));
-        activeSection = null;
-      } else if (trimmed.startsWith('cpus:')) {
-        const c = Number(unquote(trimmed.slice(5)));
-        if (Number.isFinite(c)) cpus = c;
-        activeSection = null;
-      } else if (trimmed === 'deploy:') {
-        activeSection = 'limits';
+  } else if (svc.environment && typeof svc.environment === 'object') {
+    for (const [k, v] of Object.entries(svc.environment as Record<string, unknown>)) {
+      if (v === null || v === undefined) {
+        passthroughSet.add(k.trim());
       } else {
-        activeSection = null;
-      }
-      continue;
-    }
-
-    if (activeSection === 'env') {
-      if (trimmed.startsWith('- ')) {
-        const item = unquote(trimmed.slice(2));
-        const eq = item.indexOf('=');
-        if (eq > 0) env[item.slice(0, eq).trim()] = item.slice(eq + 1);
-      } else if (trimmed.includes(':')) {
-        const colon = trimmed.indexOf(':');
-        const key = trimmed.slice(0, colon).trim();
-        const val = unquote(trimmed.slice(colon + 1));
-        if (key) env[key] = val;
-      }
-    } else if (activeSection === 'ports' && trimmed.startsWith('- ')) {
-      const mapping = unquote(trimmed.slice(2)).split('/')[0];
-      const parts = mapping.split(':');
-      const containerPort = parts[parts.length - 1]?.trim();
-      if (/^\d+$/.test(containerPort)) portSet.add(containerPort);
-    } else if (activeSection === 'limits') {
-      if (trimmed.startsWith('memory:')) {
-        memoryLimitMb = parseMemoryMb(unquote(trimmed.slice(7)));
-      } else if (trimmed.startsWith('cpus:')) {
-        const c = Number(unquote(trimmed.slice(5)));
-        if (Number.isFinite(c)) cpus = c;
+        env[k.trim()] = String(v);
       }
     }
   }
 
+  // Parse env_file references
+  if (typeof svc.env_file === 'string') {
+    envFiles.push(svc.env_file);
+  } else if (Array.isArray(svc.env_file)) {
+    for (const ef of svc.env_file) {
+      if (typeof ef === 'string') envFiles.push(ef);
+      else if (ef && typeof ef === 'object' && typeof (ef as { path?: unknown }).path === 'string') {
+        envFiles.push(String((ef as { path: string }).path));
+      }
+    }
+  }
+
+  // Parse ports + expose
+  if (Array.isArray(svc.ports)) {
+    for (const entry of svc.ports) {
+      if (typeof entry === 'number') {
+        portSet.add(String(entry));
+      } else if (typeof entry === 'string') {
+        const clean = entry.split('/')[0].trim();
+        const parts = clean.split(':');
+        addPortToken(parts[parts.length - 1], portSet);
+      } else if (entry && typeof entry === 'object' && (entry as { target?: unknown }).target) {
+        addPortToken(String((entry as { target: unknown }).target), portSet);
+      }
+    }
+  }
+  if (Array.isArray(svc.expose)) {
+    for (const entry of svc.expose) {
+      addPortToken(String(entry), portSet);
+    }
+  }
+
+  // Parse limits (only deploy.resources.limits or top-level mem_limit/cpus, never reservations)
+  const deployLimits =
+    svc.deploy &&
+    typeof svc.deploy === 'object' &&
+    (svc.deploy as Record<string, unknown>).resources &&
+    typeof (svc.deploy as Record<string, unknown>).resources === 'object' &&
+    ((svc.deploy as Record<string, unknown>).resources as Record<string, unknown>).limits &&
+    typeof ((svc.deploy as Record<string, unknown>).resources as Record<string, unknown>).limits === 'object'
+      ? (((svc.deploy as Record<string, unknown>).resources as Record<string, unknown>).limits as Record<
+          string,
+          unknown
+        >)
+      : null;
+
+  const memoryLimitMb =
+    parseMemoryMb(deployLimits?.memory) ?? parseMemoryMb(svc.mem_limit);
+  const rawCpus = deployLimits?.cpus ?? svc.cpus;
+  const parsedCpus = rawCpus !== undefined && rawCpus !== null ? Number(rawCpus) : NaN;
+  const cpus = Number.isFinite(parsedCpus) && parsedCpus > 0 ? parsedCpus : null;
+
   return {
     sourceType: 'compose',
-    image,
+    resolvedServiceName: targetKey,
+    image: typeof svc.image === 'string' ? svc.image : null,
     env,
-    ports: Array.from(portSet).sort(),
-    workdir: null,
+    passthroughEnvKeys: Array.from(passthroughSet).sort(),
+    envFiles,
+    ports: Array.from(portSet).sort((a, b) => Number(a) - Number(b)),
+    workdir: typeof svc.working_dir === 'string' ? svc.working_dir : null,
     memoryLimitMb,
     cpus,
   };
 }
 
+function isSensitiveEnv(key: string, val?: string | null): boolean {
+  if (SENSITIVE_KEY_REGEX.test(key)) return true;
+  if (val && /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/@\s]+@/.test(val)) {
+    return true;
+  }
+  return false;
+}
+
+function isDynamicPlaceholder(val: string): boolean {
+  const trimmed = val.trim();
+  return /^\$(?:\{[^}]+\}|[A-Za-z_][A-Za-z0-9_]*)$/.test(trimmed);
+}
+
 function formatDisplayValue(key: string, val: string | null | undefined): string {
   if (val === null || val === undefined || val === '') return '(unset)';
-  if (SENSITIVE_KEY_REGEX.test(key)) {
-    if (val.length <= 4) return '****';
-    return `${val.slice(0, 2)}••••${val.slice(-2)}`;
+  if (isSensitiveEnv(key, val)) {
+    return '[REDACTED]';
   }
   return val;
+}
+
+export function redactSpecForResponse(spec: ParsedDockerSpec): RedactedDockerSpec {
+  const envKeys = Object.keys(spec.env).sort();
+  return {
+    sourceType: spec.sourceType,
+    resolvedServiceName: spec.resolvedServiceName,
+    image: spec.image,
+    envKeys,
+    envCount: envKeys.length,
+    passthroughEnvKeys: spec.passthroughEnvKeys,
+    envFiles: spec.envFiles,
+    ports: spec.ports,
+    workdir: spec.workdir,
+    memoryLimitMb: spec.memoryLimitMb,
+    cpus: spec.cpus,
+  };
 }
 
 export function compareDrift(
@@ -359,24 +679,49 @@ export function compareDrift(
   gitSpec: ParsedDockerSpec
 ): DriftComparisonReport {
   const drifts: DriftItem[] = [];
+  const passthroughSet = new Set(gitSpec.passthroughEnvKeys);
+  const hasEnvFiles = gitSpec.envFiles.length > 0;
 
   // 1. Compare Environment Variables
-  const allEnvKeys = new Set([...Object.keys(gitSpec.env), ...Object.keys(live.env)]);
+  const allEnvKeys = new Set([
+    ...Object.keys(gitSpec.env),
+    ...gitSpec.passthroughEnvKeys,
+    ...Object.keys(live.env),
+  ]);
+
   for (const key of Array.from(allEnvKeys).sort()) {
     const inGit = key in gitSpec.env;
+    const isPassthrough = passthroughSet.has(key);
     const inLive = key in live.env;
     const gitVal = gitSpec.env[key];
     const liveVal = live.env[key];
+
+    if (isPassthrough) {
+      if (!inLive) {
+        drifts.push({
+          category: 'ENV',
+          key,
+          driftType: 'MISSING_IN_LIVE',
+          severity: 'warning',
+          expected: '(host passthrough declared in GitHub)',
+          actual: '(missing)',
+          message: `GitHub Compose declares passthrough env "${key}", but it is missing from the live container.`,
+        });
+      }
+      continue;
+    }
 
     if (inLive && !inGit) {
       drifts.push({
         category: 'ENV',
         key,
         driftType: 'ADDED_IN_LIVE',
-        severity: 'warning',
-        expected: '(not in GitHub)',
+        severity: hasEnvFiles ? 'info' : 'warning',
+        expected: hasEnvFiles ? `(env_file: ${gitSpec.envFiles.join(', ')})` : '(not in GitHub)',
         actual: formatDisplayValue(key, liveVal),
-        message: `Live container has env "${key}" not declared in GitHub config (possible manual hotfix).`,
+        message: hasEnvFiles
+          ? `Live container defines env "${key}" (may originate from declared env_file: ${gitSpec.envFiles.join(', ')}).`
+          : `Live container has env "${key}" not declared in GitHub config (possible manual hotfix).`,
       });
     } else if (inGit && !inLive) {
       drifts.push({
@@ -388,7 +733,7 @@ export function compareDrift(
         actual: '(missing)',
         message: `GitHub declares "${key}", but it is missing from the live container.`,
       });
-    } else if (inGit && inLive && gitVal !== liveVal && !gitVal.startsWith('${')) {
+    } else if (inGit && inLive && gitVal !== liveVal && !isDynamicPlaceholder(gitVal)) {
       drifts.push({
         category: 'ENV',
         key,
@@ -464,12 +809,12 @@ export function compareDrift(
     }
   }
   for (const p of livePorts) {
-    if (!gitPorts.has(p) && gitPorts.size > 0) {
+    if (!gitPorts.has(p)) {
       drifts.push({
         category: 'PORT',
         key: `port:${p}`,
         driftType: 'ADDED_IN_LIVE',
-        severity: 'warning',
+        severity: gitPorts.size > 0 ? 'warning' : 'info',
         expected: '(not in GitHub)',
         actual: p,
         message: `Live container exposes port ${p} not declared in GitHub.`,
@@ -477,7 +822,7 @@ export function compareDrift(
     }
   }
 
-  // 5. Compare Workdir (for Dockerfile)
+  // 5. Compare Workdir
   if (gitSpec.workdir && live.workdir && gitSpec.workdir !== live.workdir) {
     drifts.push({
       category: 'WORKDIR',
@@ -486,12 +831,17 @@ export function compareDrift(
       severity: 'info',
       expected: gitSpec.workdir,
       actual: live.workdir,
-      message: `Working directory "${live.workdir}" differs from Dockerfile WORKDIR "${gitSpec.workdir}".`,
+      message: `Working directory "${live.workdir}" differs from GitHub config "${gitSpec.workdir}".`,
     });
   }
 
-  // 6. Compare Image (for Compose)
-  if (gitSpec.sourceType === 'compose' && gitSpec.image && live.image && gitSpec.image !== live.image) {
+  // 6. Compare Image (for Compose, with normalized registry/tag handling)
+  if (
+    gitSpec.sourceType === 'compose' &&
+    gitSpec.image &&
+    live.image &&
+    normalizeDockerImageName(gitSpec.image) !== normalizeDockerImageName(live.image)
+  ) {
     drifts.push({
       category: 'IMAGE',
       key: 'image',

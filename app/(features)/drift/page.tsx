@@ -12,6 +12,8 @@ import {
   RefreshCw,
   FileCode,
   ShieldAlert,
+  FileJson,
+  Upload,
 } from "lucide-react";
 import GlobalLoader from "@/components/GlobalLoader";
 
@@ -46,10 +48,13 @@ interface DriftItem {
 }
 
 interface DriftResponse {
+  sourceMode?: "snapshot" | "daemon";
   repo: string;
   branch: string;
   filePath: string;
   checkedAt: string;
+  alertSent?: boolean;
+  alertNote?: string;
   report: {
     status: "IN_SYNC" | "DRIFT_DETECTED";
     driftCount: number;
@@ -57,12 +62,15 @@ interface DriftResponse {
   };
   gitSpec: {
     sourceType: "dockerfile" | "compose";
+    resolvedServiceName?: string | null;
     image: string | null;
     ports: string[];
     workdir: string | null;
     memoryLimitMb: number | null;
     cpus: number | null;
-    env: Record<string, string>;
+    envCount: number;
+    envKeys: string[];
+    envFiles?: string[];
   };
   live: {
     id: string;
@@ -93,9 +101,14 @@ export default function DriftEnginePage() {
   const [filePath, setFilePath] = useState("Dockerfile");
   const [serviceName, setServiceName] = useState("");
   const [alertOnDrift, setAlertOnDrift] = useState(false);
+  const [telegramChatId, setTelegramChatId] = useState("");
+
+  const [inputMode, setInputMode] = useState<"snapshot" | "daemon">("snapshot");
+  const [inspectJson, setInspectJson] = useState("");
 
   const [containers, setContainers] = useState<LiveContainer[]>([]);
-  const [dockerAvailable, setDockerAvailable] = useState<boolean>(true);
+  const [dockerAvailable, setDockerAvailable] = useState<boolean>(false);
+  const [restrictedByPolicy, setRestrictedByPolicy] = useState<boolean>(false);
   const [dockerError, setDockerError] = useState<string | null>(null);
   const [selectedContainerId, setSelectedContainerId] = useState("");
 
@@ -115,14 +128,17 @@ export default function DriftEnginePage() {
       if (!res.ok) {
         throw new Error(data?.error || "Failed to load Docker containers");
       }
-      setDockerAvailable(Boolean(data.dockerAvailable));
+      const available = Boolean(data.dockerAvailable);
       const list = Array.isArray(data.containers) ? (data.containers as LiveContainer[]) : [];
+      setDockerAvailable(available);
+      setRestrictedByPolicy(Boolean(data.restrictedByTenantPolicy));
       setContainers(list);
-      if (!data.dockerAvailable && data.error) {
+      if (!available && data.error) {
         setDockerError(data.error);
       }
       if (list.length > 0) {
         setSelectedContainerId((prev) => prev || list[0].id);
+        setInputMode("daemon");
       }
     } catch (err) {
       setDockerAvailable(false);
@@ -198,11 +214,32 @@ export default function DriftEnginePage() {
     };
   }, [selectedRepoKey, status]);
 
+  const handleSnapshotUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setInspectJson(text);
+      setError(null);
+    } catch {
+      setError("Failed to read uploaded inspect JSON file.");
+    }
+  };
+
   const handleScan = async (e: React.FormEvent) => {
     e.preventDefault();
     const [owner, repo] = selectedRepoKey.split("/");
-    if (!owner || !repo || !selectedBranch || !selectedContainerId) {
-      setError("Select a GitHub repository, branch, and live Docker container.");
+    if (!owner || !repo || !selectedBranch) {
+      setError("Select a GitHub repository and branch.");
+      return;
+    }
+
+    if (inputMode === "daemon" && !selectedContainerId) {
+      setError("Select a live Docker container or switch to Inspect Snapshot mode.");
+      return;
+    }
+    if (inputMode === "snapshot" && !inspectJson.trim()) {
+      setError("Paste or upload the output of `docker inspect <container>` to run drift scan.");
       return;
     }
 
@@ -219,9 +256,12 @@ export default function DriftEnginePage() {
           repo,
           branch: selectedBranch,
           filePath: filePath.trim() || "Dockerfile",
-          containerId: selectedContainerId,
+          ...(inputMode === "daemon"
+            ? { containerId: selectedContainerId }
+            : { inspectJson: inspectJson.trim() }),
           serviceName: serviceName.trim() || undefined,
           alertOnDrift,
+          telegramChatId: telegramChatId.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -254,13 +294,13 @@ export default function DriftEnginePage() {
                 <Search className="w-7 h-7" />
                 Drift Detection Engine
               </h1>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                Maintenance Undergoing
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                Zero-Leakage Active
               </span>
             </div>
             <p className="mt-1 text-sm text-gray-500">
-              Compare live Docker container configuration & resource limits against your official GitHub repository
+              Compare live Docker container configuration &amp; resource limits against your official GitHub repository
             </p>
           </div>
           <button
@@ -274,39 +314,34 @@ export default function DriftEnginePage() {
           </button>
         </div>
 
-        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50/80 p-4 sm:p-5">
+        <div className="mb-6 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5">
           <div className="flex items-start gap-3">
-            <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <ShieldAlert className="w-5 h-5 text-zinc-700 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-semibold text-amber-950 font-orbitron">
-                  About Drift Detection Engine
-                </h2>
-                <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-amber-200/80 text-amber-900 font-semibold">
-                  Maintenance Undergoing
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-amber-900/90 leading-relaxed">
-                The Drift Detection Engine inspects running Docker containers (environment variables, memory &amp; CPU
-                limits, exposed ports, and base images) and compares them against the official{" "}
-                <code className="px-1 py-0.5 rounded bg-amber-100 font-mono text-xs">Dockerfile</code> or{" "}
-                <code className="px-1 py-0.5 rounded bg-amber-100 font-mono text-xs">docker-compose</code> spec in your
-                GitHub repository to flag unrecorded 2:00 AM manual hotfixes before the next automated deployment wipes
-                them out. Remote Docker daemon connectivity is currently undergoing maintenance—live container scanning
-                requires an active local or remote Docker socket.
+              <h2 className="text-sm font-semibold text-gray-900 font-orbitron">
+                Tenant-Isolated Inspection &amp; Secret Redaction
+              </h2>
+              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                Supports local/owned Docker daemons (scoped by{" "}
+                <code className="px-1 py-0.5 rounded bg-gray-100 font-mono text-xs">driftseek.owner</code> label) or
+                serverless{" "}
+                <code className="px-1 py-0.5 rounded bg-gray-100 font-mono text-xs">docker inspect &lt;container&gt;</code>{" "}
+                JSON snapshots without burdening shared infrastructure. All sensitive keys and credential URLs are
+                redacted before comparison or display.
               </p>
             </div>
           </div>
         </div>
 
-        {!dockerAvailable && (
+        {restrictedByPolicy && inputMode === "daemon" && (
           <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900 flex items-start gap-3">
             <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold">Docker Daemon Not Detected</p>
+              <p className="font-semibold">Shared Host Containers Hidden for Tenant Isolation</p>
               <p className="text-xs font-mono text-amber-800 mt-1">
-                {dockerError ||
-                  "Start Docker Desktop / dockerd or set DOCKER_HOST so DriftSeeker can inspect live containers via dockerode."}
+                In production, daemon mode only lists containers labeled{" "}
+                <code>driftseek.owner=&lt;your-email&gt;</code>. Use{" "}
+                <strong>Inspect JSON Snapshot</strong> mode below for any container on your own host or VM.
               </p>
             </div>
           </div>
@@ -426,55 +461,129 @@ export default function DriftEnginePage() {
                   type="text"
                   value={serviceName}
                   onChange={(e) => setServiceName(e.target.value)}
-                  placeholder="e.g., app"
+                  placeholder="auto-matched by name/image if blank"
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg bg-white text-black text-sm font-mono outline-none focus:border-black"
                 />
               </div>
             )}
 
             <div>
-              <label
-                htmlFor="drift-container-select"
-                className="block text-xs font-mono uppercase text-gray-600 mb-1"
-              >
-                Live Docker Container
-              </label>
-              <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 bg-white">
-                <Container size={15} className="text-gray-400 shrink-0" />
-                <select
-                  id="drift-container-select"
-                  value={selectedContainerId}
-                  onChange={(e) => setSelectedContainerId(e.target.value)}
-                  disabled={containers.length === 0}
-                  className="w-full bg-white text-black text-sm font-mono outline-none"
+              <span className="block text-xs font-mono uppercase text-gray-600 mb-1.5">
+                Live Container Source
+              </span>
+              <div className="grid grid-cols-2 gap-1.5 mb-3">
+                <button
+                  type="button"
+                  onClick={() => setInputMode("snapshot")}
+                  className={`py-2 px-2 text-xs font-mono rounded-lg border flex items-center justify-center gap-1.5 cursor-pointer ${
+                    inputMode === "snapshot"
+                      ? "bg-black text-white border-black"
+                      : "bg-gray-50 text-gray-700 border-gray-200 hover:border-gray-400"
+                  }`}
                 >
-                  <option value="">
-                    {containers.length === 0
-                      ? "No live containers available"
-                      : "Select container..."}
-                  </option>
-                  {containers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.image}) [{c.state}]
-                    </option>
-                  ))}
-                </select>
+                  <FileJson size={13} />
+                  Inspect JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInputMode("daemon")}
+                  className={`py-2 px-2 text-xs font-mono rounded-lg border flex items-center justify-center gap-1.5 cursor-pointer ${
+                    inputMode === "daemon"
+                      ? "bg-black text-white border-black"
+                      : "bg-gray-50 text-gray-700 border-gray-200 hover:border-gray-400"
+                  }`}
+                >
+                  <Container size={13} />
+                  Daemon ({containers.length})
+                </button>
               </div>
+
+              {inputMode === "daemon" ? (
+                <div>
+                  <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 bg-white">
+                    <Container size={15} className="text-gray-400 shrink-0" />
+                    <select
+                      id="drift-container-select"
+                      value={selectedContainerId}
+                      onChange={(e) => setSelectedContainerId(e.target.value)}
+                      disabled={containers.length === 0}
+                      className="w-full bg-white text-black text-sm font-mono outline-none"
+                    >
+                      <option value="">
+                        {containers.length === 0
+                          ? dockerAvailable
+                            ? "No user-owned containers found"
+                            : "Docker daemon unavailable"
+                          : "Select container..."}
+                      </option>
+                      {containers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.image}) [{c.state}]
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {dockerError && (
+                    <p className="text-[11px] font-mono text-amber-700 mt-1.5">{dockerError}</p>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono text-gray-500">
+                      Run: <code>docker inspect &lt;container&gt;</code>
+                    </span>
+                    <label className="text-[11px] font-mono text-black hover:underline flex items-center gap-1 cursor-pointer">
+                      <Upload size={12} />
+                      Upload .json
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={handleSnapshotUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                  <textarea
+                    value={inspectJson}
+                    onChange={(e) => setInspectJson(e.target.value)}
+                    rows={5}
+                    placeholder='Paste JSON output from "docker inspect my-container"...'
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg bg-gray-50 text-black text-xs font-mono outline-none focus:border-black"
+                  />
+                </div>
+              )}
             </div>
 
-            <label className="flex items-center gap-2.5 text-xs font-mono text-gray-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={alertOnDrift}
-                onChange={(e) => setAlertOnDrift(e.target.checked)}
-                className="w-4 h-4 accent-black"
-              />
-              Send Telegram alert if drift detected
-            </label>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2.5 text-xs font-mono text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alertOnDrift}
+                  onChange={(e) => setAlertOnDrift(e.target.checked)}
+                  className="w-4 h-4 accent-black"
+                />
+                Send Telegram alert if drift detected
+              </label>
+              {alertOnDrift && (
+                <input
+                  type="text"
+                  value={telegramChatId}
+                  onChange={(e) => setTelegramChatId(e.target.value)}
+                  placeholder="Your Telegram Chat ID (from @userinfobot)"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg bg-white text-black text-xs font-mono outline-none focus:border-black"
+                />
+              )}
+            </div>
 
             <button
               type="submit"
-              disabled={isScanning || !selectedRepoKey || !selectedBranch || !selectedContainerId}
+              disabled={
+                isScanning ||
+                !selectedRepoKey ||
+                !selectedBranch ||
+                (inputMode === "daemon" ? !selectedContainerId : !inspectJson.trim())
+              }
               className="w-full py-3 bg-black text-white text-xs font-mono uppercase tracking-widest rounded-lg hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center gap-2"
             >
               <Search size={14} className={isScanning ? "animate-spin" : ""} />
@@ -493,14 +602,20 @@ export default function DriftEnginePage() {
               </div>
             )}
 
+            {result?.alertNote && (
+              <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs font-mono text-amber-800">
+                {result.alertNote}
+              </div>
+            )}
+
             {!result ? (
               <div className="text-center py-16 text-gray-400 border-2 border-dashed border-gray-200 rounded-xl">
                 <Container className="w-12 h-12 mx-auto mb-3 opacity-50" />
                 <p className="text-sm text-gray-600 font-medium">
-                  Select a GitHub repository config and a live Docker container to detect drift.
+                  Select a GitHub repository config and container snapshot or owned daemon container to detect drift.
                 </p>
                 <p className="text-xs font-mono text-gray-400 mt-1">
-                  Flags undocumented manual hotfixes in env vars, memory/CPU limits, ports, and images.
+                  Flags undocumented manual hotfixes in env vars, memory/CPU limits, ports, workdir, and images.
                 </p>
               </div>
             ) : (
@@ -527,7 +642,8 @@ export default function DriftEnginePage() {
                             })`}
                       </p>
                       <p className="text-xs font-mono opacity-80">
-                        {result.repo}@{result.branch}:{result.filePath} vs container &quot;{result.live.name}&quot;
+                        {result.repo}@{result.branch}:{result.filePath} vs container &quot;{result.live.name}&quot; (
+                        {result.sourceMode || "daemon"})
                       </p>
                     </div>
                   </div>
@@ -538,17 +654,32 @@ export default function DriftEnginePage() {
 
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div className="p-4 rounded-lg bg-gray-50 border border-gray-200 text-xs font-mono space-y-1">
-                    <p className="font-bold uppercase text-gray-500 mb-2">GitHub Spec ({result.gitSpec.sourceType})</p>
+                    <p className="font-bold uppercase text-gray-500 mb-2">
+                      GitHub Spec ({result.gitSpec.sourceType}
+                      {result.gitSpec.resolvedServiceName
+                        ? `:${result.gitSpec.resolvedServiceName}`
+                        : ""}
+                      )
+                    </p>
                     <p>Image: {result.gitSpec.image || "unspecified"}</p>
-                    <p>Memory Limit: {result.gitSpec.memoryLimitMb ? `${result.gitSpec.memoryLimitMb} MB` : "unspecified"}</p>
+                    <p>
+                      Memory Limit:{" "}
+                      {result.gitSpec.memoryLimitMb ? `${result.gitSpec.memoryLimitMb} MB` : "unspecified"}
+                    </p>
                     <p>CPU Limit: {result.gitSpec.cpus ?? "unspecified"}</p>
                     <p>Ports: {result.gitSpec.ports.join(", ") || "none"}</p>
-                    <p>Declared Env Keys: {Object.keys(result.gitSpec.env).length}</p>
+                    <p>Declared Env Keys: {result.gitSpec.envCount}</p>
+                    {result.gitSpec.envFiles && result.gitSpec.envFiles.length > 0 && (
+                      <p className="text-gray-500">Env Files: {result.gitSpec.envFiles.join(", ")}</p>
+                    )}
                   </div>
                   <div className="p-4 rounded-lg bg-gray-50 border border-gray-200 text-xs font-mono space-y-1">
                     <p className="font-bold uppercase text-gray-500 mb-2">Live Container ({result.live.name})</p>
-                    <p>Image: {result.live.image}</p>
-                    <p>Memory Limit: {result.live.memoryLimitMb ? `${result.live.memoryLimitMb} MB` : "unlimited"}</p>
+                    <p>Image: {result.live.image || "unspecified"}</p>
+                    <p>
+                      Memory Limit:{" "}
+                      {result.live.memoryLimitMb ? `${result.live.memoryLimitMb} MB` : "unlimited"}
+                    </p>
                     <p>CPU Limit: {result.live.cpus ?? "unlimited"}</p>
                     <p>Ports: {result.live.ports.join(", ") || "none"}</p>
                     <p>Runtime Env Keys: {result.live.envCount}</p>
@@ -567,9 +698,7 @@ export default function DriftEnginePage() {
                             <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-zinc-900 text-white">
                               {drift.category}
                             </span>
-                            <span className="font-mono font-bold text-sm text-black">
-                              {drift.key}
-                            </span>
+                            <span className="font-mono font-bold text-sm text-black">{drift.key}</span>
                           </div>
                           <span
                             className={`px-2 py-0.5 text-[10px] font-mono uppercase rounded ${

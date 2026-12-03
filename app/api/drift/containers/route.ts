@@ -11,6 +11,9 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const result = await listLiveContainers();
+  const result = await listLiveContainers({
+    email: session.user.email,
+    username: session.user.username,
+  });
   return NextResponse.json(result);
 }
