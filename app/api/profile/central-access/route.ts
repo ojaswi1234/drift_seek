@@ -11,7 +11,7 @@ import {
   storeCentralAdminToken,
 } from '@/lib/abtest/centralTokenManager';
 import { getGitHubAccessToken, parseJsonBody } from '@/lib/auth/session';
-import { rateLimit, rateLimiters } from '@/lib/rateLimiter';
+import { rateLimit } from '@/lib/rateLimiter';
 
 const createRequestSchema = z.object({
   durationHours: z.coerce.number().int().min(1).max(720),
@@ -91,7 +91,9 @@ export async function POST(req: NextRequest) {
     }
 
     const rl = await rateLimit(req, {
-      ...rateLimiters.auth,
+      windowMs: 60_000,
+      maxRequests: 10,
+      keyPrefix: 'rl:profile:access',
       identifier: session.user.email,
     });
     if (!rl.success) {

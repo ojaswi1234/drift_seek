@@ -9,7 +9,7 @@ import { getUserCentralAccess } from '@/lib/abtest/centralAccess';
 import { resolveCentralTriggerToken } from '@/lib/abtest/centralTokenManager';
 import { purgeEphemeralRuntimeEnv, storeEphemeralRuntimeEnv } from '@/lib/abtest/runtimeEnv';
 import { parseGitHubRepoUrl, triggerABTestSchema } from '@/lib/validation/schemas';
-import { rateLimit, rateLimiters } from '@/lib/rateLimiter';
+import { rateLimit } from '@/lib/rateLimiter';
 import { getGitHubAccessToken, parseJsonBody } from '@/lib/auth/session';
 
 export async function POST(req: NextRequest) {
@@ -22,7 +22,9 @@ export async function POST(req: NextRequest) {
     }
 
     const rateLimitResult = await rateLimit(req, {
-      ...rateLimiters.auth,
+      windowMs: 60_000,
+      maxRequests: 15,
+      keyPrefix: 'rl:ab:trigger',
       identifier: session.user.email,
     });
 

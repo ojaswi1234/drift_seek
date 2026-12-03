@@ -85,6 +85,16 @@ export default function GithubRepoModal({
   const branchFetchAbortRef = useRef<AbortController | null>(null);
   const inspectAbortRef = useRef<AbortController | null>(null);
   const manualPlatformPickedRef = useRef(false);
+  const inspectCacheRef = useRef<
+    Map<
+      string,
+      {
+        parsed: RepoInspectResult;
+        workflowInstalled: boolean | null;
+        hasCentralAccess: boolean;
+      }
+    >
+  >(new Map());
 
   useEffect(() => {
     if (!isOpen) {
@@ -122,6 +132,18 @@ export default function GithubRepoModal({
       return;
     }
 
+    const cacheKey = `${selectedRepoRef.owner.login}/${selectedRepoRef.name}@${baselineBranchForInspect}`;
+    const cached = inspectCacheRef.current.get(cacheKey);
+    if (cached) {
+      setInspectResult(cached.parsed);
+      setWorkflowInstalled(cached.workflowInstalled);
+      setHasCentralAccess(cached.hasCentralAccess);
+      if (!manualPlatformPickedRef.current && cached.parsed.recommendedPlatform) {
+        setPlatform(cached.parsed.recommendedPlatform);
+      }
+      return;
+    }
+
     inspectAbortRef.current?.abort();
     const controller = new AbortController();
     inspectAbortRef.current = controller;
@@ -140,9 +162,17 @@ export default function GithubRepoModal({
           detectedFolders: Array.isArray(data.detectedFolders) ? data.detectedFolders : [],
           targets: Array.isArray(data.targets) ? data.targets : [],
         };
+        const wfInstalled =
+          typeof data.workflowInstalled === 'boolean' ? data.workflowInstalled : null;
+        const centralAllowed = Boolean(data.hasCentralAccess);
+        inspectCacheRef.current.set(cacheKey, {
+          parsed,
+          workflowInstalled: wfInstalled,
+          hasCentralAccess: centralAllowed,
+        });
         setInspectResult(parsed);
-        setWorkflowInstalled(typeof data.workflowInstalled === 'boolean' ? data.workflowInstalled : null);
-        setHasCentralAccess(Boolean(data.hasCentralAccess));
+        setWorkflowInstalled(wfInstalled);
+        setHasCentralAccess(centralAllowed);
         if (!manualPlatformPickedRef.current && parsed.recommendedPlatform) {
           setPlatform(parsed.recommendedPlatform);
         }

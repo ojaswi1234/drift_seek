@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { getGitHubAccessToken } from '@/lib/auth/session';
-import { rateLimit, rateLimiters } from '@/lib/rateLimiter';
+import { rateLimit } from '@/lib/rateLimiter';
 import { analyzeRepoTree } from '@/lib/abtest/repoInspector';
 import { CALLER_WORKFLOW_PATH } from '@/lib/abtest/callerWorkflowTemplate';
 import { getUserCentralAccess } from '@/lib/abtest/centralAccess';
@@ -49,7 +49,9 @@ export async function GET(req: NextRequest) {
     }
 
     const rateLimitResult = await rateLimit(req, {
-      ...rateLimiters.auth,
+      windowMs: 60_000,
+      maxRequests: 40,
+      keyPrefix: 'rl:ab:inspect',
       identifier: session.user.email,
     });
     if (!rateLimitResult.success) {

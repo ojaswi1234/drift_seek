@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { z } from 'zod';
 import { getGitHubAccessToken, parseJsonBody } from '@/lib/auth/session';
-import { rateLimit, rateLimiters } from '@/lib/rateLimiter';
+import { rateLimit } from '@/lib/rateLimiter';
 import {
   CALLER_WORKFLOW_PATH,
   CALLER_WORKFLOW_YAML,
@@ -26,7 +26,9 @@ export async function POST(req: NextRequest) {
     }
 
     const rl = await rateLimit(req, {
-      ...rateLimiters.auth,
+      windowMs: 60_000,
+      maxRequests: 15,
+      keyPrefix: 'rl:ab:setup',
       identifier: session.user.email,
     });
     if (!rl.success) {
