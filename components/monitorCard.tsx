@@ -210,7 +210,12 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
       </div>
 
       <div className="mb-3">
-        <MonitorSparkline samples={recentSamples} isError={isError} />
+        <MonitorSparkline
+          samples={recentSamples}
+          isError={isError}
+          latency={latency}
+          status={status}
+        />
       </div>
 
       <div className="flex items-center justify-between pt-2 border-t border-gray-100">
