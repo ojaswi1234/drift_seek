@@ -97,11 +97,16 @@ const percentDelta = (base: number, next: number) => {
 export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultStatsModalProps) {
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isOpen, onClose]);
 
   const normalized = useMemo(() => {
@@ -374,12 +379,12 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/55" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="ab-stats-modal-title"
-        className="relative w-full max-w-7xl max-h-[92vh] overflow-hidden bg-white text-gray-900 border border-gray-200 rounded-2xl shadow-2xl flex flex-col"
+        className="relative w-full max-w-7xl max-h-[92vh] overflow-hidden bg-white text-gray-900 border border-gray-200 rounded-2xl shadow-xl flex flex-col [transform:translateZ(0)]"
       >
         <div className="px-6 sm:px-8 py-6 border-b border-gray-200 flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
@@ -458,7 +463,7 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
           </div>
         </div>
 
-        <div className="overflow-y-auto overscroll-contain p-6 sm:p-8 space-y-8 scrollbtn">
+        <div className="overflow-y-auto overscroll-contain will-change-scroll p-6 sm:p-8 space-y-8 scrollbtn">
           {normalized.failureReason && (
             <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs font-mono text-red-800">
               <strong>Gate / Sandbox Note:</strong> {normalized.failureReason}

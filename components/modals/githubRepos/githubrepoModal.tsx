@@ -159,11 +159,16 @@ export default function GithubRepoModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -335,7 +340,7 @@ export default function GithubRepoModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
       onPointerDown={(e) => {
         backdropPointerDownRef.current = e.target === e.currentTarget;
       }}
@@ -350,7 +355,7 @@ export default function GithubRepoModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="github-repo-modal-title"
-        className="relative bg-white border border-gray-200 p-6 rounded-xl w-full max-w-xl shadow-2xl font-sans text-black flex flex-col max-h-[90vh]"
+        className="relative bg-white border border-gray-200 p-6 rounded-xl w-full max-w-xl shadow-xl font-sans text-black flex flex-col max-h-[90vh] [transform:translateZ(0)]"
       >
         <div className="flex justify-between items-center mb-4 border-b border-gray-100 pb-4 shrink-0">
           <div className="min-w-0 pr-4">
@@ -379,7 +384,7 @@ export default function GithubRepoModal({
 
         {selectedRepoRef ? (
           <form onSubmit={handleStartTest} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 space-y-3 scrollbtn">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain will-change-scroll pr-1 space-y-3 scrollbtn">
               {workflowInstalled === true ? (
                 <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] font-mono text-emerald-900 flex items-center gap-2">
                   <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
@@ -497,7 +502,7 @@ export default function GithubRepoModal({
                 />
               )}
 
-              <div className="max-h-52 min-h-[120px] overflow-y-auto overscroll-contain space-y-2 pr-1 scrollbtn">
+              <div className="max-h-52 min-h-[120px] overflow-y-auto will-change-scroll space-y-2 pr-1 scrollbtn">
                 {isLoadingBranches ? (
                   <div className="flex flex-col items-center justify-center py-10 text-gray-500">
                     <div className="w-8 h-8 border-4 border-black border-t-transparent rounded-full animate-spin mb-3" />
@@ -520,7 +525,7 @@ export default function GithubRepoModal({
                         type="button"
                         key={branch.name}
                         onClick={() => handleBranchClick(branch.name)}
-                        className={`w-full p-2.5 border rounded-lg transition-all text-left flex items-center justify-between gap-2 cursor-pointer ${
+                        className={`w-full p-2.5 border rounded-lg transition-colors text-left flex items-center justify-between gap-2 cursor-pointer [content-visibility:auto] [contain-intrinsic-size:44px] ${
                           isSelected
                             ? 'border-black bg-zinc-50 font-semibold'
                             : 'border-gray-200 hover:border-gray-400 bg-white'
@@ -594,7 +599,7 @@ export default function GithubRepoModal({
                             setPlatform(opt.id);
                           }}
                           title={detected?.reason || opt.label}
-                          className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
+                          className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
                             isPicked
                               ? 'border-black bg-zinc-900 text-white shadow-sm'
                               : detected
@@ -832,13 +837,13 @@ export default function GithubRepoModal({
                 <p className="text-sm">No repositories found</p>
               </div>
             ) : (
-              <div className="overflow-y-auto overscroll-contain space-y-2 pr-2 scrollbtn flex-1">
+              <div className="overflow-y-auto overscroll-contain will-change-scroll space-y-2 pr-2 scrollbtn flex-1">
                 {filteredRepos.map((repo) => (
                   <button
                     type="button"
                     key={repo.id}
                     onClick={() => handleRepoSelect(repo)}
-                    className="w-full p-4 border border-gray-200 rounded-lg hover:border-gray-300 hover:bg-gray-50 transition-all text-left flex items-center justify-between cursor-pointer"
+                    className="w-full p-4 border border-gray-200 rounded-lg hover:border-gray-300 hover:bg-gray-50 transition-colors text-left flex items-center justify-between cursor-pointer [content-visibility:auto] [contain-intrinsic-size:74px]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center shrink-0">
