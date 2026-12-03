@@ -103,6 +103,33 @@ body {
   }
 }
 
+@keyframes svg-packet-flow {
+  from {
+    stroke-dashoffset: 48;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes radar-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes radar-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .animate-reveal {
     animation: reveal 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -127,6 +154,26 @@ body {
 
   .animate-backdrop-fade {
     animation: backdrop-fade 0.18s ease-out both;
+  }
+
+  .animate-svg-flow {
+    animation: svg-packet-flow 1.35s linear infinite;
+  }
+
+  .animate-svg-flow-slow {
+    animation: svg-packet-flow 2.8s linear infinite;
+  }
+
+  .animate-radar-spin {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: radar-spin 22s linear infinite;
+  }
+
+  .animate-radar-spin-reverse {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: radar-spin-reverse 16s linear infinite;
   }
 
   .arch-card-entrance {

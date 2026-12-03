@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import LoginBtn from "@/components/login-btn";
+import DevOpsGuardianDiagram from "@/components/landing/DevOpsGuardianDiagram";
 import { useSession } from "next-auth/react";
 
 export default function Home() {
@@ -157,20 +158,9 @@ export default function Home() {
       </div>
 
       <main className="relative z-10 w-full flex flex-col items-center overflow-x-hidden p-6 md:p-12 lg:p-20">
-        <div
-          className="animate-hero-fade mt-4 inline-flex items-center gap-2.5 border border-zinc-300 bg-white/90 px-3.5 py-1.5 font-mono text-[10px] sm:text-xs uppercase tracking-[0.2em] text-zinc-700 shadow-xs"
-          style={{ animationDelay: "0.05s" }}
-        >
-          <span className="relative flex h-2 w-2" aria-hidden="true">
-            <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-          </span>
-          <span>Telemetry Protocol // Online</span>
-        </div>
-
         <h1
           aria-label={text}
-          className="mt-6 md:mt-8 text-2xl sm:text-4xl md:text-6xl lg:text-7xl text-black font-orbitron font-semibold md:font-extrabold text-center leading-tight"
+          className="mt-10 md:mt-14 text-2xl sm:text-4xl md:text-6xl lg:text-7xl text-black font-orbitron font-semibold md:font-extrabold text-center leading-tight"
         >
           <span aria-hidden="true">
             {text.split(" ").map((word, wordIndex) => (
@@ -249,6 +239,8 @@ export default function Home() {
           style={{ animationDelay: "0.52s" }}
         />
 
+        <DevOpsGuardianDiagram isAuthenticated={Boolean(session)} />
+
         <section
           id="architecture"
           ref={architectureRef}
@@ -311,9 +303,18 @@ export default function Home() {
           className="animate-hero-fade w-full max-w-7xl mx-auto py-8 border-t border-zinc-200 flex flex-col md:flex-row justify-between items-center gap-6 mt-auto"
           style={{ animationDelay: "0.6s" }}
         >
-          <h3 className="font-orbitron font-bold text-xl text-black tracking-widest">
-            DriftSeeker
-          </h3>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <h3 className="font-orbitron font-bold text-xl text-black tracking-widest">
+              DriftSeeker
+            </h3>
+            <span className="inline-flex items-center gap-2 border border-zinc-300 bg-white/90 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-700">
+              <span className="relative flex h-2 w-2" aria-hidden="true">
+                <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              <span>Telemetry Protocol // Online</span>
+            </span>
+          </div>
           <div className="flex gap-6 font-mono text-xs text-zinc-500 uppercase tracking-wider">
             {session?.user?.username && (
               <a
