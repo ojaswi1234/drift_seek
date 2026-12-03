@@ -12,6 +12,13 @@ const MetricSetSchema = new mongoose.Schema(
     timeouts: { type: Number, default: 0 },
     non2xx: { type: Number, default: 0 },
     throughputBytesPerSec: { type: Number, default: 0 },
+    avgBytesPerReq: { type: Number, default: 0 },
+    peakMemoryMb: { type: Number, default: 0 },
+    avgCpuPercent: { type: Number, default: 0 },
+    buildTimeMs: { type: Number, default: 0 },
+    bootTimeMs: { type: Number, default: 0 },
+    bundleSizeKb: { type: Number, default: 0 },
+    tailRatio: { type: Number, default: 0 },
   },
   { _id: false }
 );

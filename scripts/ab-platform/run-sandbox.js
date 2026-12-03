@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { execFileSync } = require('child_process');
+const { execFile, execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -21,23 +21,128 @@ function tryCmd(cmd, args) {
   }
 }
 
-function httpProbe(urlStr, timeoutMs = 2500) {
-  return new Promise((resolve) => {
-    const req = http.get(urlStr, { timeout: timeoutMs }, (res) => {
-      res.resume();
-      resolve({ ok: true, status: res.statusCode || 0 });
+function spawnCaptureAsync(cmd, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => {
+      stdout += d.toString();
     });
-    req.on('timeout', () => {
-      req.destroy();
-      resolve({ ok: false, status: 0 });
+    child.stderr.on('data', (d) => {
+      stderr += d.toString();
     });
-    req.on('error', () => {
-      resolve({ ok: false, status: 0 });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code !== 0) {
+        reject(new Error(`${cmd} exited with code ${code}: ${stderr.slice(0, 400)}`));
+        return;
+      }
+      resolve({ stdout, stderr });
     });
   });
 }
 
-async function waitForAppEndpoint(hostPort, requestedPath, timeoutMs = 90000) {
+function parseDockerMemToMb(memUsageStr) {
+  // Format e.g. "142.5MiB / 2GiB" or "1.2GiB / 2GiB"
+  const used = String(memUsageStr || '').split('/')[0].trim();
+  const match = used.match(/^(\d+(?:\.\d+)?)\s*(B|KiB|MiB|GiB|KB|MB|GB)/i);
+  if (!match) return 0;
+  const num = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  if (unit.startsWith('g')) return Math.round(num * 1024);
+  if (unit.startsWith('m')) return Math.round(num);
+  if (unit.startsWith('k')) return Number((num / 1024).toFixed(2));
+  return 0;
+}
+
+function sampleDockerStatsAsync(containerName) {
+  return new Promise((resolve) => {
+    execFile(
+      'docker',
+      ['stats', '--no-stream', '--format', '{{.MemUsage}}|{{.CPUPerc}}', containerName],
+      { timeout: 3000 },
+      (err, stdout) => {
+        if (err || !stdout) {
+          resolve(null);
+          return;
+        }
+        const [memPart, cpuPart] = stdout.trim().split('|');
+        const memMb = parseDockerMemToMb(memPart);
+        const cpuPct = parseFloat(String(cpuPart || '0').replace('%', '')) || 0;
+        resolve({ memMb, cpuPct });
+      }
+    );
+  });
+}
+
+function computeStaticBundleKb(workDir) {
+  const candidateDirs = [
+    path.join(workDir, '.next', 'static'),
+    path.join(workDir, 'dist', 'assets'),
+    path.join(workDir, 'dist'),
+    path.join(workDir, 'build', 'static'),
+    path.join(workDir, 'build'),
+  ];
+
+  let targetDir = null;
+  for (const d of candidateDirs) {
+    if (fs.existsSync(d) && fs.statSync(d).isDirectory()) {
+      targetDir = d;
+      break;
+    }
+  }
+  if (!targetDir) return 0;
+
+  let totalBytes = 0;
+  const walk = (dir, depth = 0) => {
+    if (depth > 5) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules') walk(full, depth + 1);
+      } else if (/\.(js|mjs|css)$/i.test(entry.name)) {
+        try {
+          totalBytes += fs.statSync(full).size;
+        } catch {
+          // ignore
+        }
+      }
+    }
+  };
+  walk(targetDir);
+  return Math.round(totalBytes / 1024);
+}
+
+function httpProbe(urlStr, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const req = http.get(urlStr, { timeout: timeoutMs }, (res) => {
+      const chunks = [];
+      let total = 0;
+      res.on('data', (chunk) => {
+        total += chunk.length;
+        if (total <= 65536) chunks.push(chunk);
+      });
+      res.on('end', () => {
+        resolve({
+          ok: true,
+          status: res.statusCode || 0,
+          contentType: String(res.headers['content-type'] || '').split(';')[0].trim(),
+          bytes: total,
+        });
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ ok: false, status: 0, contentType: '', bytes: 0 });
+    });
+    req.on('error', () => {
+      resolve({ ok: false, status: 0, contentType: '', bytes: 0 });
+    });
+  });
+}
+
+async function waitForAppEndpoint(hostPort, requestedPath, timeoutMs = 120000) {
   const candidatePaths =
     requestedPath && requestedPath !== 'auto'
       ? [requestedPath.startsWith('/') ? requestedPath : `/${requestedPath}`]
@@ -53,14 +158,20 @@ async function waitForAppEndpoint(hostPort, requestedPath, timeoutMs = 90000) {
       if (res.ok) {
         lastSeenStatus = res.status;
         if (res.status >= 200 && res.status < 400) {
-          return { ready: true, targetUrl: target, path: p, status: res.status };
+          return {
+            ready: true,
+            targetUrl: target,
+            path: p,
+            status: res.status,
+            contentType: res.contentType,
+            bytes: res.bytes,
+          };
         }
       }
     }
-    await new Promise((r) => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, 1000));
   }
 
-  // Fallback: if server is actively responding on / with 404/etc. rather than dead, allow explicit path or /
   if (lastSeenStatus > 0) {
     const fallbackPath = candidatePaths[candidatePaths.length - 1];
     return {
@@ -69,6 +180,8 @@ async function waitForAppEndpoint(hostPort, requestedPath, timeoutMs = 90000) {
       targetUrl: `http://127.0.0.1:${hostPort}${fallbackPath}`,
       path: fallbackPath,
       status: lastSeenStatus,
+      contentType: '',
+      bytes: 0,
     };
   }
 
@@ -78,6 +191,8 @@ async function waitForAppEndpoint(hostPort, requestedPath, timeoutMs = 90000) {
     targetUrl: null,
     path: candidatePaths[0],
     status: 0,
+    contentType: '',
+    bytes: 0,
   };
 }
 
@@ -109,6 +224,8 @@ async function runBranchBenchmark({
 
   copyTreeWithoutGit(sourceDir, cleanDir);
   const spec = detectStack(cleanDir, { buildCommand, startCommand, port: appPort });
+  const effectiveTestPath =
+    testPath && testPath !== 'auto' ? testPath : spec.repoConfig?.testPath || 'auto';
   console.log(`[Sandbox:${label}] Detected stack:`, JSON.stringify(spec));
 
   const cleanup = () => {
@@ -123,8 +240,16 @@ async function runBranchBenchmark({
     try {
       fs.rmSync(cleanDir, { recursive: true, force: true });
     } catch {
-      // Container build artifacts may be root-owned; remove cleanly via ephemeral container
-      tryCmd('docker', ['run', '--rm', '-v', `${cleanDir}:/clean`, 'alpine:latest', 'sh', '-c', 'rm -rf /clean/* /clean/.[!.]*']);
+      tryCmd('docker', [
+        'run',
+        '--rm',
+        '-v',
+        `${cleanDir}:/clean`,
+        'alpine:latest',
+        'sh',
+        '-c',
+        'rm -rf /clean/* /clean/.[!.]*',
+      ]);
       fs.rmSync(cleanDir, { recursive: true, force: true });
     }
   };
@@ -199,7 +324,6 @@ async function runBranchBenchmark({
     }
 
     if (sidecars.length > 0) {
-      // Allow sidecar DBs brief initialization before starting app
       await new Promise((r) => setTimeout(r, 4000));
     }
 
@@ -234,8 +358,14 @@ async function runBranchBenchmark({
     const hasEnvFile = Boolean(runtimeEnvFile && fs.existsSync(runtimeEnvFile));
     const envFileFlags = hasEnvFile ? ['--env-file', runtimeEnvFile] : [];
 
+    let buildTimeMs = 0;
+    const containerLaunchMs = Date.now();
+
     if (spec.mode === 'dockerfile') {
+      const buildStart = Date.now();
       runCmd('docker', ['build', '-t', imageTag, spec.dockerfileContext]);
+      buildTimeMs = Date.now() - buildStart;
+
       runCmd('docker', [
         'run',
         '-d',
@@ -252,7 +382,7 @@ async function runBranchBenchmark({
       ]);
     } else {
       const workSubdir = spec.relDir && spec.relDir !== '.' ? `/app/${spec.relDir}` : '/app';
-      const innerScript = `set -e\ncd "${workSubdir}"\n${spec.buildCmd}\nexec sh -c ${JSON.stringify(spec.startCmd)}`;
+      const innerScript = `set -e\ncd "${workSubdir}"\n${spec.buildCmd}\necho "__AB_BUILD_DONE__"\nexec sh -c ${JSON.stringify(spec.startCmd)}`;
       runCmd('docker', [
         'run',
         '-d',
@@ -274,7 +404,9 @@ async function runBranchBenchmark({
       ]);
     }
 
-    const readiness = await waitForAppEndpoint(hostPort, testPath, 120000);
+    const readiness = await waitForAppEndpoint(hostPort, effectiveTestPath, 120000);
+    const readyTimestampMs = Date.now();
+
     if (!readiness.ready) {
       const logs = tryCmd('docker', ['logs', '--tail', '40', appContainer]) || '';
       console.error(`[Sandbox:${label}] Container logs:\n${logs}`);
@@ -282,25 +414,85 @@ async function runBranchBenchmark({
         ok: false,
         stack: spec.stack,
         testPath: readiness.path,
+        repoConfig: spec.repoConfig || {},
         reason: `[${label}] ${readiness.reason}`,
       };
     }
 
-    console.log(`[Sandbox:${label}] Warm-up on ${readiness.targetUrl}`);
-    runCmd('autocannon', ['-c', '10', '-d', '5', readiness.targetUrl]);
+    // Separate build duration vs container cold-start boot duration cleanly
+    let bootTimeMs = readyTimestampMs - containerLaunchMs;
+    if (spec.mode !== 'dockerfile') {
+      const tsLogs = tryCmd('docker', ['logs', '--timestamps', appContainer]) || '';
+      const markerLine = tsLogs
+        .split('\n')
+        .find((l) => l.includes('__AB_BUILD_DONE__'));
+      if (markerLine) {
+        const markerIso = markerLine.split(' ')[0];
+        const markerMs = Date.parse(markerIso);
+        if (!Number.isNaN(markerMs)) {
+          buildTimeMs = Math.max(0, markerMs - containerLaunchMs);
+          bootTimeMs = Math.max(0, readyTimestampMs - markerMs);
+        }
+      }
+    }
+
+    const bundleSizeKb = computeStaticBundleKb(path.join(cleanDir, spec.relDir || '.'));
+
+    console.log(`[Sandbox:${label}] Warm-up on ${readiness.targetUrl} (boot=${bootTimeMs}ms)`);
+    await spawnCaptureAsync('autocannon', ['-c', '10', '-d', '5', readiness.targetUrl]);
+
+    // Sample container RAM & CPU continuously while running the load test
+    const memSamples = [];
+    const cpuSamples = [];
+    const statsTimer = setInterval(async () => {
+      const sample = await sampleDockerStatsAsync(appContainer);
+      if (sample) {
+        if (sample.memMb > 0) memSamples.push(sample.memMb);
+        cpuSamples.push(sample.cpuPct);
+      }
+    }, 1500);
 
     console.log(`[Sandbox:${label}] Benchmarking ${readiness.targetUrl}`);
-    const benchJson = runCmd(
-      'autocannon',
-      ['-c', '50', '-d', '20', '-j', readiness.targetUrl],
-      { capture: true }
-    );
-    fs.writeFileSync(outputPath, benchJson, 'utf8');
+    let benchJsonStr = '';
+    try {
+      const res = await spawnCaptureAsync('autocannon', [
+        '-c',
+        '50',
+        '-d',
+        '20',
+        '-j',
+        readiness.targetUrl,
+      ]);
+      benchJsonStr = res.stdout;
+    } finally {
+      clearInterval(statsTimer);
+    }
+
+    const parsedBench = JSON.parse(benchJsonStr);
+    const peakMemoryMb = memSamples.length > 0 ? Math.max(...memSamples) : 0;
+    const avgCpuPercent =
+      cpuSamples.length > 0
+        ? Number((cpuSamples.reduce((a, b) => a + b, 0) / cpuSamples.length).toFixed(1))
+        : 0;
+
+    parsedBench.__driftseekExtra = {
+      buildTimeMs,
+      bootTimeMs,
+      peakMemoryMb,
+      avgCpuPercent,
+      bundleSizeKb,
+      contractStatus: readiness.status,
+      contractContentType: readiness.contentType,
+      contractBytes: readiness.bytes,
+    };
+
+    fs.writeFileSync(outputPath, JSON.stringify(parsedBench), 'utf8');
 
     return {
       ok: true,
       stack: spec.stack,
       testPath: readiness.path,
+      repoConfig: spec.repoConfig || {},
     };
   } finally {
     cleanup();
@@ -332,6 +524,7 @@ async function main() {
     workflowRunUrl: process.env.WORKFLOW_RUN_URL || '',
     detectedStack: 'unknown',
     testPath: '/',
+    repoConfig: {},
     baselineOk: false,
     candidateOk: false,
     failureReason: '',
@@ -351,6 +544,10 @@ async function main() {
     });
     meta.detectedStack = baseRes.stack || meta.detectedStack;
     meta.testPath = baseRes.testPath || meta.testPath;
+    meta.repoConfig = baseRes.repoConfig || {};
+    if (baseRes.repoConfig?.gateMode && !process.env.GATE_MODE) {
+      meta.gateMode = baseRes.repoConfig.gateMode;
+    }
     meta.baselineOk = Boolean(baseRes.ok);
 
     if (!baseRes.ok) {
@@ -366,7 +563,7 @@ async function main() {
       outputPath: candOut,
       buildCommand,
       startCommand,
-      testPath,
+      testPath: meta.testPath || testPath,
       appPort,
       runtimeEnvFile,
     });

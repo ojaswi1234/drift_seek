@@ -170,6 +170,13 @@ const metricSetSchema = z.object({
   timeouts: z.number().finite().min(0).optional(),
   non2xx: z.number().finite().min(0).optional(),
   throughputBytesPerSec: z.number().finite().min(0).optional(),
+  avgBytesPerReq: z.number().finite().min(0).optional(),
+  peakMemoryMb: z.number().finite().min(0).optional(),
+  avgCpuPercent: z.number().finite().min(0).optional(),
+  buildTimeMs: z.number().finite().min(0).optional(),
+  bootTimeMs: z.number().finite().min(0).optional(),
+  bundleSizeKb: z.number().finite().min(0).optional(),
+  tailRatio: z.number().finite().min(0).optional(),
 });
 
 export const abTestResultPayloadSchema = z.object({

@@ -26,6 +26,13 @@ function getMetrics(res) {
       timeouts: 0,
       non2xx: 0,
       throughputBytesPerSec: 0,
+      avgBytesPerReq: 0,
+      peakMemoryMb: 0,
+      avgCpuPercent: 0,
+      buildTimeMs: 0,
+      bootTimeMs: 0,
+      bundleSizeKb: 0,
+      tailRatio: 0,
       totalCompleted: 0,
     };
   }
@@ -50,17 +57,36 @@ function getMetrics(res) {
       ? Math.min(100, Math.max(0, Number(((okResponses / totalRequests) * 100).toFixed(2))))
       : 0;
 
+  const extra = res.__driftseekExtra || {};
+  const p50Latency = Number(res?.latency?.p50 ?? 0);
+  const p99Latency = Number(res?.latency?.p99 ?? 0);
+  const rps = Number(res?.requests?.average ?? 0);
+  const throughputBytesPerSec = Number(res?.throughput?.average ?? 0);
+  const avgBytesPerReq =
+    extra.contractBytes > 0
+      ? Number(extra.contractBytes)
+      : rps > 0 && throughputBytesPerSec > 0
+        ? Math.round(throughputBytesPerSec / rps)
+        : 0;
+
   return {
     successRate,
-    p50Latency: Number(res?.latency?.p50 ?? 0),
+    p50Latency,
     p95Latency: Number(res?.latency?.p95 ?? 0),
-    p99Latency: Number(res?.latency?.p99 ?? 0),
-    rps: Number(res?.requests?.average ?? 0),
+    p99Latency,
+    rps,
     avgLatency: Number(res?.latency?.average ?? 0),
     errors,
     timeouts,
     non2xx: c4xx + c5xx + errors + timeouts,
-    throughputBytesPerSec: Number(res?.throughput?.average ?? 0),
+    throughputBytesPerSec,
+    avgBytesPerReq,
+    peakMemoryMb: Number(extra.peakMemoryMb ?? 0),
+    avgCpuPercent: Number(extra.avgCpuPercent ?? 0),
+    buildTimeMs: Number(extra.buildTimeMs ?? 0),
+    bootTimeMs: Number(extra.bootTimeMs ?? 0),
+    bundleSizeKb: Number(extra.bundleSizeKb ?? 0),
+    tailRatio: p50Latency > 0 ? Number((p99Latency / p50Latency).toFixed(2)) : 0,
     totalCompleted: totalRequests,
   };
 }
@@ -77,7 +103,76 @@ function toMetricPayload(m) {
     timeouts: m.timeouts,
     non2xx: m.non2xx,
     throughputBytesPerSec: m.throughputBytesPerSec,
+    avgBytesPerReq: m.avgBytesPerReq,
+    peakMemoryMb: m.peakMemoryMb,
+    avgCpuPercent: m.avgCpuPercent,
+    buildTimeMs: m.buildTimeMs,
+    bootTimeMs: m.bootTimeMs,
+    bundleSizeKb: m.bundleSizeKb,
+    tailRatio: m.tailRatio,
   };
+}
+
+function fmtDelta(base, cand, unit = '', lowerBetter = false) {
+  const diff = cand - base;
+  const pct = base > 0 ? ((diff / base) * 100).toFixed(1) : cand === 0 ? '0.0' : '+100.0';
+  const sign = diff > 0 ? '+' : '';
+  const good = lowerBetter ? diff <= 0 : diff >= 0;
+  const icon = Math.abs(Number(pct)) < 1 ? '➖' : good ? '✅' : '⚠️';
+  return `${sign}${pct}% (${icon} ${cand}${unit})`;
+}
+
+function buildMarkdownSummary({
+  passed,
+  status,
+  baselineBranch,
+  candidateBranch,
+  detectedStack,
+  testPath,
+  gateMode,
+  failureReason,
+  baselineMetrics,
+  candidateMetrics,
+  workflowRunUrl,
+}) {
+  const badge = status === 'failed' ? '❌ RUN FAILED' : passed ? '✅ GATE PASSED' : '⛔ REGRESSION DETECTED';
+  const lines = [
+    `## DriftSeek A/B Benchmark Report — ${badge}`,
+    '',
+    `- **Branches:** \`${baselineBranch}\` (Baseline) vs \`${candidateBranch}\` (Candidate)`,
+    `- **Stack:** \`${detectedStack || 'auto'}\` | **Endpoint:** \`${testPath || '/'}\` | **Gate:** \`${gateMode}\``,
+    '',
+    '| Metric | Baseline (A) | Candidate (B) | Delta |',
+    '|---|---:|---:|---|',
+    `| Throughput (RPS) | ${baselineMetrics.rps} req/s | ${candidateMetrics.rps} req/s | ${fmtDelta(baselineMetrics.rps, candidateMetrics.rps, ' req/s', false)} |`,
+    `| Avg Latency | ${baselineMetrics.avgLatency} ms | ${candidateMetrics.avgLatency} ms | ${fmtDelta(baselineMetrics.avgLatency, candidateMetrics.avgLatency, ' ms', true)} |`,
+    `| P95 Latency | ${baselineMetrics.p95Latency} ms | ${candidateMetrics.p95Latency} ms | ${fmtDelta(baselineMetrics.p95Latency, candidateMetrics.p95Latency, ' ms', true)} |`,
+    `| P99 Latency | ${baselineMetrics.p99Latency} ms | ${candidateMetrics.p99Latency} ms | ${fmtDelta(baselineMetrics.p99Latency, candidateMetrics.p99Latency, ' ms', true)} |`,
+    `| Tail Ratio (P99/P50) | ${baselineMetrics.tailRatio}x | ${candidateMetrics.tailRatio}x | ${fmtDelta(baselineMetrics.tailRatio, candidateMetrics.tailRatio, 'x', true)} |`,
+    `| Success Rate | ${baselineMetrics.successRate}% | ${candidateMetrics.successRate}% | ${fmtDelta(baselineMetrics.successRate, candidateMetrics.successRate, '%', false)} |`,
+    `| Peak RAM | ${baselineMetrics.peakMemoryMb} MB | ${candidateMetrics.peakMemoryMb} MB | ${fmtDelta(baselineMetrics.peakMemoryMb, candidateMetrics.peakMemoryMb, ' MB', true)} |`,
+    `| Avg CPU | ${baselineMetrics.avgCpuPercent}% | ${candidateMetrics.avgCpuPercent}% | ${fmtDelta(baselineMetrics.avgCpuPercent, candidateMetrics.avgCpuPercent, '%', true)} |`,
+    `| Cold Boot Time | ${baselineMetrics.bootTimeMs} ms | ${candidateMetrics.bootTimeMs} ms | ${fmtDelta(baselineMetrics.bootTimeMs, candidateMetrics.bootTimeMs, ' ms', true)} |`,
+  ];
+
+  if (baselineMetrics.bundleSizeKb > 0 || candidateMetrics.bundleSizeKb > 0) {
+    lines.push(
+      `| JS/CSS Bundle Size | ${baselineMetrics.bundleSizeKb} KB | ${candidateMetrics.bundleSizeKb} KB | ${fmtDelta(baselineMetrics.bundleSizeKb, candidateMetrics.bundleSizeKb, ' KB', true)} |`
+    );
+  }
+  if (baselineMetrics.avgBytesPerReq > 0 || candidateMetrics.avgBytesPerReq > 0) {
+    lines.push(
+      `| Payload Size | ${baselineMetrics.avgBytesPerReq} B | ${candidateMetrics.avgBytesPerReq} B | ${candidateMetrics.avgBytesPerReq} B |`
+    );
+  }
+
+  if (failureReason) {
+    lines.push('', `> **Gate Finding:** ${failureReason}`);
+  }
+  if (workflowRunUrl) {
+    lines.push('', `[View Workflow Run Logs](${workflowRunUrl})`);
+  }
+  return lines.join('\n') + '\n';
 }
 
 function sendResults(apiUrl, payloadStr) {
@@ -135,13 +230,13 @@ async function main() {
   let baselinePath = '';
   let candidatePath = '';
   let meta = null;
+  let artifactDir = '';
 
-  // Support directory mode (Job 2 artifact dir) AND direct 2-file mode
   if (arg1 && fs.existsSync(arg1) && fs.statSync(arg1).isDirectory()) {
-    const dir = path.resolve(arg1);
-    baselinePath = path.join(dir, 'baseline-results.json');
-    candidatePath = path.join(dir, 'candidate-results.json');
-    meta = readJsonOptional(path.join(dir, 'meta.json'));
+    artifactDir = path.resolve(arg1);
+    baselinePath = path.join(artifactDir, 'baseline-results.json');
+    candidatePath = path.join(artifactDir, 'candidate-results.json');
+    meta = readJsonOptional(path.join(artifactDir, 'meta.json'));
   } else {
     baselinePath = arg1 ? path.resolve(arg1) : '';
     candidatePath = process.argv[3] ? path.resolve(process.argv[3]) : '';
@@ -155,10 +250,14 @@ async function main() {
   const candidateBranch =
     process.env.CANDIDATE_BRANCH || meta?.candidateBranch || process.argv[7] || 'candidate';
   const runId = process.env.RUN_ID || meta?.runId || undefined;
+  const repoCfg = meta?.repoConfig || {};
   const gateMode =
-    (process.env.GATE_MODE || meta?.gateMode) === 'strict-speedup'
+    (process.env.GATE_MODE || meta?.gateMode || repoCfg.gateMode) === 'strict-speedup'
       ? 'strict-speedup'
       : 'regression-guard';
+
+  const maxP99Pct = Number(repoCfg.maxP99DeltaPercent || (gateMode === 'strict-speedup' ? 5 : 15));
+  const maxMemoryPct = Number(repoCfg.maxMemoryDeltaPercent || 35);
 
   const baselineRaw = baselinePath ? readJsonOptional(baselinePath) : null;
   const candidateRaw = candidatePath ? readJsonOptional(candidatePath) : null;
@@ -193,18 +292,40 @@ async function main() {
       reasons.push('Candidate completed 0 requests.');
     }
 
+    // Payload parity guard: prevents broken empty `{}` responses from falsely scoring as speed wins
+    if (
+      baselineMetrics.avgBytesPerReq > 64 &&
+      candidateMetrics.avgBytesPerReq > 0 &&
+      candidateMetrics.avgBytesPerReq < baselineMetrics.avgBytesPerReq * 0.25
+    ) {
+      passed = false;
+      reasons.push(
+        `Payload parity violation: Candidate response size dropped sharply (${candidateMetrics.avgBytesPerReq}B vs ${baselineMetrics.avgBytesPerReq}B)`
+      );
+    }
+
+    // Memory footprint guard: prevents trading hidden RAM spikes for marginal speedups
+    if (
+      baselineMetrics.peakMemoryMb > 20 &&
+      candidateMetrics.peakMemoryMb > baselineMetrics.peakMemoryMb * (1 + maxMemoryPct / 100) &&
+      candidateMetrics.peakMemoryMb - baselineMetrics.peakMemoryMb >= 32
+    ) {
+      passed = false;
+      reasons.push(
+        `Memory regression: Candidate peak RAM (${candidateMetrics.peakMemoryMb}MB) exceeded +${maxMemoryPct}% limit over Baseline (${baselineMetrics.peakMemoryMb}MB)`
+      );
+    }
+
     if (gateMode === 'strict-speedup') {
       if (candidateMetrics.successRate < 99.9) {
         passed = false;
-        reasons.push(
-          `Reliability below 99.9% (${candidateMetrics.successRate.toFixed(2)}%)`
-        );
+        reasons.push(`Reliability below 99.9% (${candidateMetrics.successRate.toFixed(2)}%)`);
       }
-      const maxP99 = Math.max(baselineMetrics.p99Latency * 1.05, baselineMetrics.p99Latency + 2);
+      const maxP99 = Math.max(baselineMetrics.p99Latency * (1 + maxP99Pct / 100), baselineMetrics.p99Latency + 2);
       if (candidateMetrics.p99Latency > maxP99) {
         passed = false;
         reasons.push(
-          `Candidate p99 (${candidateMetrics.p99Latency}ms) exceeded 5% tolerance (${maxP99.toFixed(2)}ms)`
+          `Candidate p99 (${candidateMetrics.p99Latency}ms) exceeded ${maxP99Pct}% tolerance (${maxP99.toFixed(2)}ms)`
         );
       }
       const minRps = baselineMetrics.rps * 1.01;
@@ -215,14 +336,13 @@ async function main() {
         );
       }
     } else {
-      // Regression-Guard mode: prevents false rejections from ~5% shared runner CPU jitter
       if (candidateMetrics.successRate < 99.0 || baselineMetrics.successRate - candidateMetrics.successRate > 0.5) {
         passed = false;
         reasons.push(
           `Reliability regression: Candidate ${candidateMetrics.successRate.toFixed(2)}% vs Baseline ${baselineMetrics.successRate.toFixed(2)}%`
         );
       }
-      const maxP99 = Math.max(baselineMetrics.p99Latency * 1.15, baselineMetrics.p99Latency + 10);
+      const maxP99 = Math.max(baselineMetrics.p99Latency * (1 + maxP99Pct / 100), baselineMetrics.p99Latency + 10);
       if (candidateMetrics.p99Latency > maxP99) {
         passed = false;
         reasons.push(
@@ -244,6 +364,27 @@ async function main() {
     console.error('❌ GATE FAILED:', failureReason);
   } else {
     console.log('✅ ALL GATES PASSED');
+  }
+
+  const summaryMd = buildMarkdownSummary({
+    passed,
+    status,
+    baselineBranch,
+    candidateBranch,
+    detectedStack: meta?.detectedStack,
+    testPath: meta?.testPath,
+    gateMode,
+    failureReason,
+    baselineMetrics,
+    candidateMetrics,
+    workflowRunUrl: meta?.workflowRunUrl,
+  });
+
+  if (artifactDir) {
+    fs.writeFileSync(path.join(artifactDir, 'summary.md'), summaryMd, 'utf8');
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryMd, 'utf8');
   }
 
   const payload = JSON.stringify({

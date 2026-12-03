@@ -324,13 +324,68 @@ function detectJavaConfig(appDir, portOverride) {
   return null;
 }
 
+const SAFE_CMD_RE = /^[a-zA-Z0-9\s._:/=@-]+$/;
+const SAFE_PATH_RE = /^\/[a-zA-Z0-9_./?=&-]*$/;
+
+/**
+ * Parses optional `.driftseek.yml` / `.driftseek.yaml` from a repo root with zero external deps
+ * and strict allowlist validation (never parses or executes secret env blocks).
+ */
+function parseRepoConfig(repoDir) {
+  const raw =
+    readTextSafe(path.join(repoDir, '.driftseek.yml')) ||
+    readTextSafe(path.join(repoDir, '.driftseek.yaml'));
+  if (!raw) return {};
+
+  const out = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const colon = trimmed.indexOf(':');
+    if (colon <= 0) continue;
+    const key = trimmed.slice(0, colon).trim().toLowerCase();
+    let val = trimmed.slice(colon + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1).trim();
+    } else {
+      val = val.replace(/\s+#.*$/, '').trim();
+    }
+    if (!val) continue;
+
+    if (key === 'test_path' && SAFE_PATH_RE.test(val)) out.testPath = val;
+    else if (key === 'port' && /^\d{1,5}$/.test(val)) {
+      const p = Number(val);
+      if (p >= 1 && p <= 65535) out.port = p;
+    } else if (key === 'gate_mode' && (val === 'regression-guard' || val === 'strict-speedup')) {
+      out.gateMode = val;
+    } else if (key === 'build_command' && SAFE_CMD_RE.test(val)) {
+      out.buildCommand = val;
+    } else if (key === 'start_command' && SAFE_CMD_RE.test(val)) {
+      out.startCommand = val;
+    } else if (key === 'max_memory_delta_percent' && Number.isFinite(Number(val))) {
+      out.maxMemoryDeltaPercent = Math.max(5, Math.min(200, Number(val)));
+    } else if (key === 'max_p99_delta_percent' && Number.isFinite(Number(val))) {
+      out.maxP99DeltaPercent = Math.max(1, Math.min(200, Number(val)));
+    }
+  }
+  return out;
+}
+
 /**
  * Inspects a checked-out repo statically and returns isolated container runtime config.
  */
 function detectStack(repoDir, overrides = {}) {
-  const customBuild = (overrides.buildCommand || '').trim();
-  const customStart = (overrides.startCommand || '').trim();
-  const portOverride = overrides.port ? Number(overrides.port) : null;
+  const repoCfg = parseRepoConfig(repoDir);
+  const customBuild = (overrides.buildCommand || repoCfg.buildCommand || '').trim();
+  const customStart = (overrides.startCommand || repoCfg.startCommand || '').trim();
+  const portOverride = overrides.port
+    ? Number(overrides.port)
+    : repoCfg.port
+      ? Number(repoCfg.port)
+      : null;
 
   // Check for monorepo MERN-style server/client or backend/frontend first
   let { appDir, relDir } = resolveAppDir(repoDir);
@@ -380,6 +435,7 @@ function detectStack(repoDir, overrides = {}) {
       buildCmd: '',
       startCmd: '',
       dbServices,
+      repoConfig: repoCfg,
     };
   }
 
@@ -406,6 +462,7 @@ function detectStack(repoDir, overrides = {}) {
     buildCmd: customBuild || detected.buildCmd,
     startCmd: customStart || detected.startCmd,
     dbServices,
+    repoConfig: repoCfg,
   };
 }
 
@@ -419,4 +476,4 @@ if (require.main === module) {
   console.log(JSON.stringify(result, null, 2));
 }
 
-module.exports = { detectStack };
+module.exports = { detectStack, parseRepoConfig };
