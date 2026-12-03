@@ -11,34 +11,16 @@ import { computeHistoricalTelemetry } from '@/lib/monitoring/forecaster';
 
 export const dynamic = 'force-dynamic';
 
-const surgeConfigSchema = z.object({
-  events: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(100),
-        name: z.string().trim().min(1, 'Event name cannot be empty').max(100),
-        date: z
-          .string()
-          .refine((val) => !Number.isNaN(Date.parse(val)), 'Invalid event date format')
-          .transform((val) => new Date(val).toISOString()),
-        type: z.enum(['festival', 'launch', 'holiday', 'custom']),
-        description: z.string().max(500).optional(),
-        enabled: z.boolean(),
-      })
-    )
-    .max(50)
-    .optional(),
+const monitorSettingsSchema = z.object({
+  checkIntervalMinutes: z.number().int().min(1).max(60).optional(),
   baselineInterval: z.number().int().min(1).max(60).optional(),
-  preEventInterval: z.number().int().min(1).max(10).optional(),
-  surgeInterval: z.number().int().min(5).max(60).optional(),
-  preEventWindowHours: z.number().int().min(1).max(72).optional(),
-  surgeWindowHours: z.number().int().min(1).max(72).optional(),
-  telegramEnabled: z.boolean().optional(),
-  actionOnlyOnScheduledDays: z.boolean().optional(),
-  activeDaysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).optional(),
-  autoReadinessAlert: z.boolean().optional(),
   useBlackboxProbe: z.boolean().optional(),
-  telegramChatId: z.string().max(64).optional(),
+  telegramEnabled: z.boolean().optional(),
+  telegramChatId: z.string().trim().max(64).optional(),
+  alertOnHighLatency: z.boolean().optional(),
+  latencyThresholdMs: z.number().int().min(100).max(30000).optional(),
+  alertOnSslExpiry: z.boolean().optional(),
+  sslExpiryAlertDays: z.number().int().min(1).max(90).optional(),
   readinessChecks: z
     .object({
       cdn: z.boolean(),
@@ -79,17 +61,15 @@ export async function GET(
         $setOnInsert: {
           monitorId: idCheck.data,
           ownerEmail: session.user.email,
-          events: [],
+          checkIntervalMinutes: 5,
           baselineInterval: 5,
-          preEventInterval: 1,
-          surgeInterval: 15,
-          preEventWindowHours: 24,
-          surgeWindowHours: 24,
-          telegramEnabled: true,
-          actionOnlyOnScheduledDays: false,
-          activeDaysOfWeek: [],
-          autoReadinessAlert: true,
           useBlackboxProbe: true,
+          telegramEnabled: true,
+          telegramChatId: '',
+          alertOnHighLatency: true,
+          latencyThresholdMs: 1500,
+          alertOnSslExpiry: true,
+          sslExpiryAlertDays: 14,
           readinessChecks: {
             cdn: true,
             compression: true,
@@ -113,7 +93,7 @@ export async function GET(
       },
     });
   } catch (err) {
-    console.error('GET surge config error:', err);
+    console.error('GET monitor config error:', err);
     return NextResponse.json({ message: 'Internal server error' }, { status: 500 });
   }
 }
@@ -139,7 +119,7 @@ export async function POST(
       return NextResponse.json({ message: 'Invalid JSON request body' }, { status: 400 });
     }
 
-    const validationResult = surgeConfigSchema.safeParse(parsedBody.data);
+    const validationResult = monitorSettingsSchema.safeParse(parsedBody.data);
     if (!validationResult.success) {
       return NextResponse.json(
         { message: 'Validation failed', errors: validationResult.error.issues },
@@ -154,10 +134,17 @@ export async function POST(
       return NextResponse.json({ message: 'Monitor not found' }, { status: 404 });
     }
 
+    const updateFields = { ...validationResult.data };
+    if (updateFields.checkIntervalMinutes !== undefined) {
+      updateFields.baselineInterval = updateFields.checkIntervalMinutes;
+    } else if (updateFields.baselineInterval !== undefined) {
+      updateFields.checkIntervalMinutes = updateFields.baselineInterval;
+    }
+
     const config = await SurgeConfig.findOneAndUpdate(
       { monitorId: idCheck.data, ownerEmail: session.user.email },
       {
-        $set: validationResult.data,
+        $set: updateFields,
         $setOnInsert: {
           monitorId: idCheck.data,
           ownerEmail: session.user.email,
@@ -168,11 +155,11 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      message: 'Surge configuration saved',
+      message: 'Monitor alert settings saved',
       config,
     });
   } catch (err) {
-    console.error('POST surge config error:', err);
+    console.error('POST monitor config error:', err);
     return NextResponse.json({ message: 'Internal server error' }, { status: 500 });
   }
 }

@@ -11,8 +11,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Prometheus http_sd_configs endpoint.
- * Splits user monitors into ?tier=baseline (5m scrape) or ?tier=surge (15s scrape)
- * based on active SurgeConfig event windows.
+ * Preserves ?tier=baseline|surge|all compatibility for existing Prometheus scrape jobs.
  */
 export async function GET(req: NextRequest) {
   const sdToken = (process.env.PROMETHEUS_SD_TOKEN || process.env.METRICS_API_TOKEN || '').trim();
@@ -35,60 +34,40 @@ export async function GET(req: NextRequest) {
   try {
     await dbConnect();
 
-    const [servers, surgeConfigs] = await Promise.all([
+    const [servers, configs] = await Promise.all([
       WebServer.find({}, { _id: 1, name: 1, url: 1 }).lean(),
-      SurgeConfig.find(
-        {},
-        {
-          monitorId: 1,
-          events: 1,
-          baselineInterval: 1,
-          preEventInterval: 1,
-          surgeInterval: 1,
-          preEventWindowHours: 1,
-          surgeWindowHours: 1,
-          actionOnlyOnScheduledDays: 1,
-        }
-      ).lean(),
+      SurgeConfig.find({}, { monitorId: 1, checkIntervalMinutes: 1, baselineInterval: 1 }).lean(),
     ]);
 
     const configMap = new Map<string, any>();
-    for (const cfg of surgeConfigs) {
+    for (const cfg of configs) {
       configMap.set(String(cfg.monitorId), cfg);
     }
 
     const targets: Array<{ targets: string[]; labels: Record<string, string> }> = [];
-    const now = new Date();
 
     for (const server of servers) {
       const urlCheck = validateUrlSyntax(String(server.url || ''), { allowHttp: true });
       if (!urlCheck.valid) continue;
 
       const monitorId = String(server._id);
-      const surgeConfig = configMap.get(monitorId);
-      const modeResult = getMonitoringMode(surgeConfig, now);
-      const targetTier =
-        modeResult.mode === 'surge' || modeResult.mode === 'pre-event' ? 'surge' : 'baseline';
+      const cfg = configMap.get(monitorId);
+      const modeResult = getMonitoringMode(cfg);
+      // Fast <=1m monitors route to Prometheus fast-scrape tier (`surge`) seamlessly
+      const targetTier = modeResult.intervalMs <= 60_000 ? 'surge' : 'baseline';
 
       if (tierParam !== 'all' && tierParam !== targetTier) {
         continue;
       }
 
-      const labels: Record<string, string> = {
-        monitor_id: monitorId,
-        monitor_name: String(server.name || 'unnamed').slice(0, 64),
-        tier: targetTier,
-        mode: modeResult.mode,
-      };
-
-      if (modeResult.activeEvent) {
-        labels.event_type = modeResult.activeEvent.type;
-        labels.event_name = modeResult.activeEvent.name.replace(/\s+/g, '_').slice(0, 64);
-      }
-
       targets.push({
         targets: [String(server.url)],
-        labels,
+        labels: {
+          monitor_id: monitorId,
+          monitor_name: String(server.name || 'unnamed').slice(0, 64),
+          tier: targetTier,
+          mode: modeResult.mode,
+        },
       });
     }
 

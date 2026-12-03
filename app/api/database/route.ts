@@ -81,11 +81,9 @@ export async function GET() {
           ttfbMs: typeof parsedTtfb === 'number' && Number.isFinite(parsedTtfb) ? parsedTtfb : undefined,
           cacheStatus: stats.cacheStatus || latestMetric?.cacheStatus || undefined,
           mode: stats.mode || latestMetric?.mode || undefined,
-          actionOnlyOnScheduledDays: Boolean(surgeCfg?.actionOnlyOnScheduledDays),
-          activeDaysOfWeek: Array.isArray(surgeCfg?.activeDaysOfWeek) ? surgeCfg.activeDaysOfWeek : [],
-          scheduledEventCount: Array.isArray(surgeCfg?.events)
-            ? surgeCfg.events.filter((e: any) => e?.enabled).length
-            : 0,
+          checkIntervalMinutes: Number(
+            surgeCfg?.checkIntervalMinutes || surgeCfg?.baselineInterval || 5
+          ),
           lastChecked: stats.lastChecked || latestMetric?.timestamp || server.updatedAt,
           recentSamples,
         };

@@ -9,7 +9,6 @@ import { sendTelegramAlert } from '@/lib/mailer';
 import { safeTimingEqual } from '@/lib/auth/session';
 import { isActionAllowedToday } from '@/lib/monitoring/schedule';
 import { probeTargetUnified } from '@/lib/monitoring/probe';
-import { generateReadinessAndForecast } from '@/lib/monitoring/forecaster';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,16 +75,13 @@ export async function GET(req: Request) {
     let skippedCount = 0;
     const results: any[] = [];
     const now = new Date();
-    const dayKey = now.toISOString().slice(0, 10);
 
     const processServer = async (server: any) => {
       const monitorId = server._id.toString();
       const surgeConfig = configMap.get(monitorId);
-      const { allowed: actionAllowed, reason: actionReason, modeResult } = isActionAllowedToday(
-        surgeConfig,
-        now
-      );
-      const { mode, intervalMs, activeEvent } = modeResult;
+      const { allowed: actionAllowed, reason: actionReason, modeResult } =
+        isActionAllowedToday(surgeConfig);
+      const { mode, intervalMs } = modeResult;
 
       const shouldRun = await shouldCheck(monitorId, intervalMs);
       if (!shouldRun) {
@@ -166,8 +162,10 @@ export async function GET(req: Request) {
 
       const telegramEnabled = surgeConfig?.telegramEnabled ?? true;
       const alertKey = `alert_sent:${monitorId}`;
+      const latencyAlertKey = `latency_alert_sent:${monitorId}`;
+      const sslAlertKey = `ssl_alert_sent:${monitorId}`;
 
-      // 24/7 passive telemetry always runs; Telegram notifications respect actionAllowed (day gating)
+      // 1. Outage Alert
       if (probe.status === 'down' && telegramEnabled && actionAllowed) {
         try {
           const alreadyAlerted = await redis.get(alertKey);
@@ -189,60 +187,73 @@ export async function GET(req: Request) {
         await redis.del(alertKey).catch(() => {});
       }
 
-      // Automated Pre-Event Readiness Audit & Telegram Brief during active event windows or specified action days
-      let readinessDispatched = false;
-      const autoReadiness = surgeConfig?.autoReadinessAlert ?? true;
+      // 2. High Latency Threshold Alert (real SRE degradation detection)
+      const alertOnHighLatency = surgeConfig?.alertOnHighLatency ?? true;
+      const latencyThresholdMs = Number(surgeConfig?.latencyThresholdMs || 1500);
+      let latencyAlertDispatched = false;
       if (
+        probe.status === 'up' &&
         telegramEnabled &&
         actionAllowed &&
-        autoReadiness &&
-        (mode === 'pre-event' || mode === 'surge')
+        alertOnHighLatency &&
+        probe.latencyMs > latencyThresholdMs
       ) {
-        const readinessKey = `readiness_alert_sent:${monitorId}:${activeEvent?.id || dayKey}`;
         try {
-          const alreadySent = await redis.get(readinessKey);
+          const alreadySent = await redis.get(latencyAlertKey);
           if (!alreadySent) {
-            const checks = surgeConfig?.readinessChecks || {
-              cdn: true,
-              compression: true,
-              protocol: true,
-              cacheHeaders: true,
-              sslExpiry: true,
-            };
-            const report = await generateReadinessAndForecast(monitorId, server.url, checks);
-            await SurgeConfig.findOneAndUpdate(
-              { monitorId: server._id, ownerEmail: server.ownerEmail },
-              {
-                $set: {
-                  lastReadinessReport: {
-                    score: report.score,
-                    report,
-                    generatedAt: new Date(),
-                  },
-                },
-              }
-            );
-
-            const topRecs =
-              report.recommendations.length > 0
-                ? `Top Fixes: ${report.recommendations.slice(0, 2).join(' | ')}`
-                : 'All infrastructure readiness checks passed.';
-
             await sendTelegramAlert({
               url: server.url,
               status: 'info',
               ownerEmail: server.ownerEmail,
-              latencyMs: report.telemetry.recentTtfbMs ?? probe.latencyMs,
-              title: `<b>Pre-Event Readiness Brief (${activeEvent?.name || mode.toUpperCase()})</b>`,
-              reason: `Readiness Score: ${report.score}/100 | Predicted Peak Multiplier: ${report.predictedPeakMultiplier}x | Crash Risk: ${report.crashProbability}% (${report.forecastBasis}) | ${topRecs}`,
+              latencyMs: probe.latencyMs,
+              title: `⚠️ <b>HIGH LATENCY ALERT (${server.name})</b>`,
+              reason: `Response latency ${probe.latencyMs}ms exceeded threshold ${latencyThresholdMs}ms (TTFB: ${probe.ttfbMs}ms)`,
               chatId: surgeConfig?.telegramChatId,
             });
-
-            await redis.set(readinessKey, 'true', 'EX', 86400);
-            readinessDispatched = true;
+            await redis.set(latencyAlertKey, 'true', 'EX', 7200);
+            latencyAlertDispatched = true;
           }
-        } catch (readinessErr) {
-          console.warn(`Automated pre-event readiness brief failed for ${monitorId}:`, readinessErr);
+        } catch (latErr) {
+          console.warn(`High latency alert failed for ${monitorId}:`, latErr);
+        }
+      } else if (probe.status === 'up' && probe.latencyMs <= latencyThresholdMs) {
+        await redis.del(latencyAlertKey).catch(() => {});
+      }
+
+      // 3. SSL Expiry Alert (zero extra network overhead using Blackbox TLS metric)
+      const alertOnSslExpiry = surgeConfig?.alertOnSslExpiry ?? true;
+      const sslThresholdDays = Number(surgeConfig?.sslExpiryAlertDays || 14);
+      const sslExpiryEpoch = probe.blackboxRawMetrics?.probe_ssl_earliest_cert_expiry;
+      let sslAlertDispatched = false;
+      if (
+        telegramEnabled &&
+        actionAllowed &&
+        alertOnSslExpiry &&
+        typeof sslExpiryEpoch === 'number' &&
+        sslExpiryEpoch > 0
+      ) {
+        const daysRemaining = Math.floor((sslExpiryEpoch * 1000 - Date.now()) / 86_400_000);
+        if (daysRemaining <= sslThresholdDays) {
+          try {
+            const alreadySent = await redis.get(sslAlertKey);
+            if (!alreadySent) {
+              await sendTelegramAlert({
+                url: server.url,
+                status: daysRemaining <= 0 ? 'down' : 'info',
+                ownerEmail: server.ownerEmail,
+                title: `🔒 <b>SSL CERTIFICATE EXPIRING (${server.name})</b>`,
+                reason:
+                  daysRemaining <= 0
+                    ? 'TLS certificate has expired!'
+                    : `TLS certificate expires in ${daysRemaining} day(s) (threshold: ${sslThresholdDays}d). Renew immediately.`,
+                chatId: surgeConfig?.telegramChatId,
+              });
+              await redis.set(sslAlertKey, 'true', 'EX', 86400);
+              sslAlertDispatched = true;
+            }
+          } catch (sslErr) {
+            console.warn(`SSL expiry alert failed for ${monitorId}:`, sslErr);
+          }
         }
       }
 
@@ -258,7 +269,8 @@ export async function GET(req: Request) {
         mode,
         actionAllowed,
         actionReason,
-        readinessDispatched,
+        latencyAlertDispatched,
+        sslAlertDispatched,
         checked: true,
       };
     };

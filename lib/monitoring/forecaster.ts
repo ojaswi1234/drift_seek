@@ -31,15 +31,15 @@ export interface TelemetrySummary {
   recentSamples: TelemetrySampleSummary[];
 }
 
-export interface ReadinessReportResult {
+export interface HealthAuditResult {
   score: number;
+  sslDaysUntilExpiry: number | null;
   checks: ReadinessCheckItem[];
   recommendations: string[];
-  predictedPeakMultiplier: number;
-  crashProbability: number;
-  forecastBasis: 'historical-telemetry' | 'heuristic';
   telemetry: TelemetrySummary;
 }
+
+export type ReadinessReportResult = HealthAuditResult;
 
 function median(values: number[]): number | null {
   if (values.length === 0) return null;
@@ -104,15 +104,11 @@ export async function computeHistoricalTelemetry(
 
   const validSamples = docs.filter((d) => typeof d.latencyMs === 'number');
   const sampleCount = validSamples.length;
-  const baselineSamples = validSamples
-    .filter((d) => d.mode === 'baseline')
-    .map((d) => (d.ttfbMs && d.ttfbMs > 0 ? d.ttfbMs : d.latencyMs));
-  const allTtfb = (baselineSamples.length > 0
-    ? baselineSamples
-    : validSamples.map((d) => (d.ttfbMs && d.ttfbMs > 0 ? d.ttfbMs : d.latencyMs))
-  ).filter((n) => n > 0);
+  const allTtfb = validSamples
+    .map((d) => (d.ttfbMs && d.ttfbMs > 0 ? d.ttfbMs : d.latencyMs))
+    .filter((n) => n > 0);
 
-  const recentSlice = validSamples.slice(0, 12);
+  const recentSlice = validSamples.slice(0, 15);
   const recentTtfbValues = recentSlice
     .map((d) => (d.ttfbMs && d.ttfbMs > 0 ? d.ttfbMs : d.latencyMs))
     .filter((n) => n > 0);
@@ -168,24 +164,26 @@ export async function computeHistoricalTelemetry(
   };
 }
 
+/**
+ * Runs a factual infrastructure & telemetry diagnostic (SSL cert expiry, protocol,
+ * compression, edge cache behavior, and live TTFB/jitter) without speculative formulas.
+ */
 export async function generateReadinessAndForecast(
   monitorId: string,
   url: string,
   checks: {
-    cdn: boolean;
-    compression: boolean;
-    protocol: boolean;
-    cacheHeaders: boolean;
-    sslExpiry: boolean;
-  }
-): Promise<ReadinessReportResult> {
-  const results: ReadinessReportResult = {
-    checks: [],
+    cdn?: boolean;
+    compression?: boolean;
+    protocol?: boolean;
+    cacheHeaders?: boolean;
+    sslExpiry?: boolean;
+  } = { cdn: true, compression: true, protocol: true, cacheHeaders: true, sslExpiry: true }
+): Promise<HealthAuditResult> {
+  const results: HealthAuditResult = {
     score: 0,
+    sslDaysUntilExpiry: null,
+    checks: [],
     recommendations: [],
-    predictedPeakMultiplier: 1.0,
-    crashProbability: 0,
-    forecastBasis: 'heuristic',
     telemetry: {
       sampleCount: 0,
       baselineTtfbMs: null,
@@ -211,11 +209,11 @@ export async function generateReadinessAndForecast(
       allowHttp: true,
       headers: {
         'Accept-Encoding': 'gzip, br',
-        'User-Agent': 'DriftSeek-ReadinessBot/1.0',
+        'User-Agent': 'DriftSeek-HealthBot/1.0',
       },
     }),
     computeHistoricalTelemetry(monitorId, url),
-    blackboxUrl ? probeTargetWithBlackbox(url, blackboxUrl, 'http_readiness_audit') : null,
+    blackboxUrl ? probeTargetWithBlackbox(url, blackboxUrl, 'http_2xx') : null,
   ]);
   await res.body?.cancel().catch(() => {});
 
@@ -240,58 +238,54 @@ export async function generateReadinessAndForecast(
   const altSvc = headersObj['alt-svc'] || '';
 
   const tlsInfo =
-    checks.protocol || checks.sslExpiry
+    checks.protocol !== false || checks.sslExpiry !== false
       ? await inspectTlsCertificate(finalUrl, 5000)
       : null;
 
-  if (checks.cdn) {
+  results.sslDaysUntilExpiry =
+    typeof tlsInfo?.daysUntilExpiry === 'number' ? tlsInfo.daysUntilExpiry : null;
+
+  if (checks.sslExpiry !== false) {
     totalChecks++;
-    if (cdnProvider) {
+    if (!tlsInfo?.isHttps) {
+      results.checks.push({
+        name: 'SSL Certificate',
+        passed: false,
+        message: 'Target is serving plain HTTP without HTTPS encryption',
+        severity: 'critical',
+      });
+      results.recommendations.push('Enable HTTPS with a valid TLS certificate');
+    } else if (!tlsInfo.authorized || tlsInfo.daysUntilExpiry === null) {
+      results.checks.push({
+        name: 'SSL Certificate',
+        passed: false,
+        message: `TLS verification failed: ${tlsInfo.error || 'Untrusted or invalid certificate'}`,
+        severity: 'critical',
+      });
+      results.recommendations.push('Fix or replace the invalid TLS certificate');
+    } else if (tlsInfo.daysUntilExpiry > 14) {
       passedCount++;
       results.checks.push({
-        name: 'CDN Detection',
+        name: 'SSL Certificate',
         passed: true,
-        message: `CDN detected: ${cdnProvider}${cacheStatus !== 'NONE' ? ` (Edge Cache: ${cacheStatus})` : ''}`,
+        message: `Valid TLS cert (${tlsInfo.daysUntilExpiry} days remaining, expires ${tlsInfo.validTo?.slice(0, 10)})`,
         severity: 'info',
       });
     } else {
       results.checks.push({
-        name: 'CDN Detection',
+        name: 'SSL Certificate',
         passed: false,
-        message: 'No CDN detected — consider adding Cloudflare or CloudFront for edge caching and surge absorption',
-        severity: 'warning',
+        message:
+          tlsInfo.daysUntilExpiry <= 0
+            ? 'SSL certificate has expired'
+            : `Certificate expires in ${tlsInfo.daysUntilExpiry} days — renew soon`,
+        severity: 'critical',
       });
-      results.recommendations.push(
-        'Enable a CDN (Cloudflare, CloudFront, etc.) and cache static assets before traffic spikes'
-      );
+      results.recommendations.push('Renew TLS certificate before expiry causes downtime');
     }
   }
 
-  if (checks.compression) {
-    totalChecks++;
-    const hasCompression = compressed || Boolean(blackboxAudit?.compressed);
-    if (hasCompression) {
-      passedCount++;
-      results.checks.push({
-        name: 'Compression',
-        passed: true,
-        message: `Compression enabled: ${headersObj['content-encoding'] || 'verified via Blackbox size ratio'}`,
-        severity: 'info',
-      });
-    } else {
-      results.checks.push({
-        name: 'Compression',
-        passed: false,
-        message: 'No Gzip/Brotli compression detected — responses appear uncompressed',
-        severity: 'warning',
-      });
-      results.recommendations.push(
-        'Enable Gzip or Brotli compression to reduce bandwidth load by 60–80% during peak traffic'
-      );
-    }
-  }
-
-  if (checks.protocol) {
+  if (checks.protocol !== false) {
     totalChecks++;
     const alpn = tlsInfo?.alpnProtocol || '';
     const isModernProtocol =
@@ -307,7 +301,7 @@ export async function generateReadinessAndForecast(
       results.checks.push({
         name: 'HTTP Protocol',
         passed: true,
-        message: `Modern protocol detected: ${alpn || blackboxAudit?.httpVersion || altSvc}`,
+        message: `Using ${alpn || blackboxAudit?.httpVersion || altSvc}`,
         severity: 'info',
       });
     } else {
@@ -315,89 +309,87 @@ export async function generateReadinessAndForecast(
         name: 'HTTP Protocol',
         passed: false,
         message: tlsInfo?.isHttps
-          ? 'Using HTTP/1.1 — upgrade to HTTP/2 or HTTP/3 for multiplexing under concurrent bursts'
-          : 'Plain HTTP detected — enable HTTPS with HTTP/2 or HTTP/3',
+          ? 'Using HTTP/1.1 — HTTP/2 or HTTP/3 reduces connection multiplexing overhead'
+          : 'Plain HTTP detected',
         severity: 'warning',
       });
-      results.recommendations.push(
-        'Enable HTTPS with HTTP/2 or HTTP/3 on your server or load balancer to reduce connection overhead'
-      );
     }
   }
 
-  if (checks.cacheHeaders) {
+  if (checks.compression !== false) {
     totalChecks++;
-    const hasGoodCache =
-      cacheControl.includes('max-age') ||
-      cacheControl.includes('stale-while-revalidate') ||
-      cacheControl.includes('public');
-    const hasNoCache =
-      cacheControl.includes('no-store') || cacheControl.includes('no-cache');
-
-    if (hasGoodCache && !hasNoCache) {
+    const hasCompression = compressed || Boolean(blackboxAudit?.compressed);
+    if (hasCompression) {
       passedCount++;
       results.checks.push({
-        name: 'Cache Headers',
+        name: 'Compression',
         passed: true,
-        message: `Cache-Control: ${cacheControl}`,
+        message: `Enabled (${headersObj['content-encoding'] || 'compressed payload'})`,
         severity: 'info',
       });
     } else {
       results.checks.push({
-        name: 'Cache Headers',
+        name: 'Compression',
         passed: false,
-        message: `Suboptimal caching: ${cacheControl || 'No Cache-Control header'}`,
+        message: 'No Gzip/Brotli compression header detected on GET response',
         severity: 'warning',
       });
-      results.recommendations.push(
-        'Add Cache-Control with stale-while-revalidate so edge servers absorb burst traffic even if origin slows down'
-      );
+      results.recommendations.push('Enable Brotli or Gzip compression on your reverse proxy/CDN');
     }
   }
 
-  if (checks.sslExpiry) {
+  if (checks.cdn !== false) {
+    // Informational fact check — direct API origins without CDN headers should not be penalized harshly
+    results.checks.push({
+      name: 'CDN / Edge Layer',
+      passed: true,
+      message: cdnProvider
+        ? `Edge detected: ${cdnProvider}${cacheStatus !== 'NONE' ? ` (Cache: ${cacheStatus})` : ''}`
+        : 'Direct origin response (no public CDN proxy header observed)',
+      severity: 'info',
+    });
+  }
+
+  if (checks.cacheHeaders !== false) {
+    // Report Cache-Control neutrally: `no-store` is valid/expected for dynamic APIs & authenticated apps
+    const isExplicitPrivate =
+      cacheControl.includes('no-store') || cacheControl.includes('private');
+    results.checks.push({
+      name: 'Cache Policy',
+      passed: true,
+      message: isExplicitPrivate
+        ? `Private / dynamic response policy (${cacheControl})`
+        : cacheControl
+          ? `Cache-Control: ${cacheControl}`
+          : 'No explicit Cache-Control header present',
+      severity: 'info',
+    });
+  }
+
+  const liveTtfb = telemetry.recentTtfbMs ?? blackboxAudit?.ttfbMs ?? null;
+  if (liveTtfb !== null && liveTtfb > 0) {
     totalChecks++;
-    if (!tlsInfo?.isHttps) {
-      results.checks.push({
-        name: 'SSL Certificate',
-        passed: false,
-        message: 'Target is not using HTTPS',
-        severity: 'critical',
-      });
-      results.recommendations.push('Enable HTTPS with a valid TLS certificate');
-    } else if (!tlsInfo.authorized || tlsInfo.daysUntilExpiry === null) {
-      results.checks.push({
-        name: 'SSL Certificate',
-        passed: false,
-        message: `SSL verification failed: ${tlsInfo.error || 'Unknown TLS error'}`,
-        severity: 'critical',
-      });
-      results.recommendations.push('Install a valid, trusted TLS certificate before high-traffic events');
-    } else if (tlsInfo.daysUntilExpiry > 30) {
+    if (liveTtfb <= 500) {
       passedCount++;
       results.checks.push({
-        name: 'SSL Certificate',
+        name: 'Origin TTFB',
         passed: true,
-        message: `Certificate valid for ${tlsInfo.daysUntilExpiry} days (expires ${tlsInfo.validTo?.slice(0, 10)})`,
+        message: `Live TTFB: ${liveTtfb}ms${liveTtfb <= 200 ? ' (fast)' : ' (normal)'}`,
         severity: 'info',
       });
     } else {
       results.checks.push({
-        name: 'SSL Certificate',
+        name: 'Origin TTFB',
         passed: false,
-        message:
-          tlsInfo.daysUntilExpiry <= 0
-            ? 'SSL certificate has expired!'
-            : `Certificate expires in ${tlsInfo.daysUntilExpiry} days — renew before event!`,
-        severity: 'critical',
+        message: `Elevated live TTFB: ${liveTtfb}ms`,
+        severity: liveTtfb > 1000 ? 'critical' : 'warning',
       });
       results.recommendations.push(
-        'Renew SSL certificate immediately — expiry during an event causes a total outage'
+        `Origin TTFB is ${liveTtfb}ms — inspect DB queries or upstream bottlenecks`
       );
     }
   }
 
-  // Additional live congestion telemetry check when historical metrics exist
   if (telemetry.sampleCount >= 3 && telemetry.jitterMs !== null && telemetry.baselineTtfbMs) {
     totalChecks++;
     const jitterRatio = telemetry.jitterMs / Math.max(1, telemetry.baselineTtfbMs);
@@ -405,120 +397,21 @@ export async function generateReadinessAndForecast(
     if (!highJitter) {
       passedCount++;
       results.checks.push({
-        name: 'TTFB & Latency Stability',
+        name: 'Latency Stability',
         passed: true,
-        message: `Baseline ${telemetry.baselineTtfbMs}ms, Jitter ±${telemetry.jitterMs}ms across ${telemetry.sampleCount} samples`,
+        message: `Median ${telemetry.baselineTtfbMs}ms, Jitter ±${telemetry.jitterMs}ms (${telemetry.sampleCount} checks)`,
         severity: 'info',
       });
     } else {
       results.checks.push({
-        name: 'TTFB & Latency Stability',
+        name: 'Latency Stability',
         passed: false,
-        message: `Elevated instability detected: jitter ±${telemetry.jitterMs}ms (${telemetry.ttfbGrowthRatio ?? 1}x baseline TTFB)`,
+        message: `Unstable response times: ±${telemetry.jitterMs}ms jitter (${telemetry.ttfbGrowthRatio ?? 1}x median)`,
         severity: 'warning',
       });
-      results.recommendations.push(
-        'Origin TTFB shows congestion jitter — add Redis API response caching, DB connection pooling, or pre-scale backend instances'
-      );
-    }
-  }
-
-  // Live TTFB latency check — always runs; uses blackbox probe or historical recent value
-  const liveTtfb = telemetry.recentTtfbMs ?? (blackboxAudit?.ttfbMs ?? null);
-  if (liveTtfb !== null && liveTtfb > 0) {
-    totalChecks++;
-    if (liveTtfb <= 200) {
-      passedCount++;
-      results.checks.push({
-        name: 'Live Response Time',
-        passed: true,
-        message: `Current TTFB: ${liveTtfb}ms — excellent response speed`,
-        severity: 'info',
-      });
-    } else if (liveTtfb <= 500) {
-      passedCount++;
-      results.checks.push({
-        name: 'Live Response Time',
-        passed: true,
-        message: `Current TTFB: ${liveTtfb}ms — acceptable, but watch for degradation under surge`,
-        severity: 'info',
-      });
-    } else if (liveTtfb <= 1000) {
-      results.checks.push({
-        name: 'Live Response Time',
-        passed: false,
-        message: `Current TTFB: ${liveTtfb}ms — slow baseline; will worsen significantly under traffic`,
-        severity: 'warning',
-      });
-      results.recommendations.push(
-        `Baseline TTFB is ${liveTtfb}ms — optimize server response time (caching, DB query tuning) before the event`
-      );
-    } else {
-      results.checks.push({
-        name: 'Live Response Time',
-        passed: false,
-        message: `Current TTFB: ${liveTtfb}ms — critically slow; likely to 503 under any real traffic surge`,
-        severity: 'critical',
-      });
-      results.recommendations.push(
-        `Critical: ${liveTtfb}ms TTFB is too slow for a traffic event — prioritise server-side caching and horizontal scaling immediately`
-      );
     }
   }
 
   results.score = totalChecks > 0 ? Math.round((passedCount / totalChecks) * 100) : 100;
-
-  // Heuristic-mode confidence discount: without historical data we can't be fully certain,
-  // so cap the score at 85 to signal "infrastructure looks good but we lack real traffic evidence"
-  if (telemetry.sampleCount < 5) {
-    results.score = Math.min(results.score, 85);
-    results.checks.push({
-      name: 'Telemetry Confidence',
-      passed: false,
-      message: `Only ${telemetry.sampleCount} historical sample${telemetry.sampleCount === 1 ? '' : 's'} — score capped at 85 until more monitoring data is collected`,
-      severity: 'info',
-    });
-  }
-
-  let infraPenalty = 0;
-  if (checks.cdn && !results.checks.find((c) => c.name === 'CDN Detection')?.passed) infraPenalty += 0.5;
-  if (checks.compression && !results.checks.find((c) => c.name === 'Compression')?.passed) infraPenalty += 0.3;
-  if (checks.cacheHeaders && !results.checks.find((c) => c.name === 'Cache Headers')?.passed) infraPenalty += 0.4;
-  if (checks.protocol && !results.checks.find((c) => c.name === 'HTTP Protocol')?.passed) infraPenalty += 0.2;
-  if (checks.sslExpiry && !results.checks.find((c) => c.name === 'SSL Certificate')?.passed) infraPenalty += 1.0;
-
-  // Combine empirical historical telemetry (TTFB growth, jitter, error rate) with header heuristics
-  if (telemetry.sampleCount >= 5 && telemetry.baselineTtfbMs && telemetry.baselineTtfbMs > 0) {
-    results.forecastBasis = 'historical-telemetry';
-    const growthComponent = Math.max(0, (telemetry.ttfbGrowthRatio ?? 1) - 1) * 1.1;
-    const jitterComponent =
-      telemetry.jitterMs !== null
-        ? Math.min(1.5, telemetry.jitterMs / Math.max(25, telemetry.baselineTtfbMs))
-        : 0;
-    const errorComponent = telemetry.errorRatePercent * 0.04;
-
-    const multiplier = 1.0 + infraPenalty * 0.75 + growthComponent + jitterComponent + errorComponent;
-    results.predictedPeakMultiplier = Number(Math.min(Math.max(multiplier, 1.0), 6.0).toFixed(2));
-    results.crashProbability = Math.min(
-      95,
-      Math.max(
-        5,
-        Math.round(
-          infraPenalty * 14 +
-            growthComponent * 22 +
-            jitterComponent * 18 +
-            telemetry.errorRatePercent * 1.2
-        )
-      )
-    );
-  } else {
-    results.forecastBasis = 'heuristic';
-    const riskFactor = 1.0 + infraPenalty;
-    results.predictedPeakMultiplier = Number(Math.min(riskFactor, 5.0).toFixed(2));
-    // Minimum 15% crash probability in heuristic mode — without real traffic data we cannot
-    // guarantee zero risk, even for a well-configured site.
-    results.crashProbability = Math.min(Math.max(Math.round((riskFactor - 1) * 25), 15), 95);
-  }
-
   return results;
 }
