@@ -48,7 +48,76 @@ export interface FullTelemetryPoint {
   cacheStatus: string;
 }
 
-type SparkHealthState = "healthy" | "degraded" | "down";
+type SparkHealthState = "healthy" | "degraded" | "down" | "pending";
+
+function buildSmoothWavePaths(
+  sampleNorms: number[],
+  width: number,
+  height: number,
+  padY: number,
+  phase: number,
+  healthState: SparkHealthState
+): { lineD: string; areaD: string; lastX: number; lastY: number } {
+  const numPts = 28;
+  const xStart = 3;
+  const xEnd = width - 4;
+  const spanX = xEnd - xStart;
+  const usableH = height - padY * 2;
+
+  const waveAmp =
+    healthState === "down"
+      ? 0.9
+      : healthState === "degraded"
+        ? 3.8
+        : healthState === "pending"
+          ? 2.2
+          : 2.0;
+  const harmonicAmp = healthState === "degraded" ? 1.5 : 0.4;
+  const cycles = healthState === "degraded" ? Math.PI * 4.2 : Math.PI * 2.6;
+
+  const sampleAt = (t: number): number => {
+    if (sampleNorms.length === 0) return 0.35;
+    if (sampleNorms.length === 1) return sampleNorms[0];
+    const scaled = t * (sampleNorms.length - 1);
+    const i0 = Math.floor(scaled);
+    const i1 = Math.min(sampleNorms.length - 1, i0 + 1);
+    const frac = scaled - i0;
+    return sampleNorms[i0] * (1 - frac) + sampleNorms[i1] * frac;
+  };
+
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < numPts; i++) {
+    const t = i / (numPts - 1);
+    const x = xStart + t * spanX;
+    // Invert vertical axis (higher latency sits higher in sparkline); clamp cleanly inside bounds
+    const baseY =
+      healthState === "down"
+        ? height - padY - 3
+        : height - padY - sampleAt(t) * (usableH * 0.78);
+    // Flowing wave travels forward (left-to-right via (t * cycles - phase)) like water/ray
+    const primary = Math.sin(t * cycles - phase) * waveAmp;
+    const secondary = Math.cos(t * cycles * 1.7 + phase * 2) * harmonicAmp;
+    // Taper gently at right beacon tip so endpoint indicator glides smoothly
+    const edgeEnvelope = 0.85 + 0.15 * Math.sin(t * Math.PI);
+    const rawY = baseY + (primary + secondary) * edgeEnvelope;
+    const y = Math.min(height - 2.5, Math.max(2.5, rawY));
+    pts.push({ x, y });
+  }
+
+  let lineD = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const curr = pts[i];
+    const next = pts[i + 1];
+    const midX = ((curr.x + next.x) / 2).toFixed(1);
+    const midY = ((curr.y + next.y) / 2).toFixed(1);
+    lineD += ` Q ${curr.x.toFixed(1)},${curr.y.toFixed(1)} ${midX},${midY}`;
+  }
+  const last = pts[pts.length - 1];
+  lineD += ` L ${last.x.toFixed(1)},${last.y.toFixed(1)}`;
+
+  const areaD = `${lineD} L ${last.x.toFixed(1)},${height} L ${pts[0].x.toFixed(1)},${height} Z`;
+  return { lineD, areaD, lastX: last.x, lastY: last.y };
+}
 
 export function MonitorSparkline({
   samples,
@@ -64,13 +133,13 @@ export function MonitorSparkline({
   const safeId = React.useId().replace(/:/g, "");
   const points = useMemo(() => (Array.isArray(samples) ? samples.slice(-15) : []), [samples]);
 
-  const groupRef = useRef<SVGGElement | null>(null);
-  const basePathRef = useRef<SVGPathElement | null>(null);
-  const tracerPathRef = useRef<SVGPathElement | null>(null);
+  const wavePathRef = useRef<SVGPathElement | null>(null);
+  const areaPathRef = useRef<SVGPathElement | null>(null);
+  const rayGradRef = useRef<SVGLinearGradientElement | null>(null);
+  const beaconDotRef = useRef<SVGCircleElement | null>(null);
   const beaconRingRef = useRef<SVGCircleElement | null>(null);
-  const scanRectRef = useRef<SVGRectElement | null>(null);
 
-  const width = 140;
+  const width = 150;
   const height = 34;
   const padY = 5;
 
@@ -90,6 +159,9 @@ export function MonitorSparkline({
     ) {
       return "down";
     }
+    if (points.length === 0) {
+      return "pending";
+    }
     const upLatencies = points
       .filter((p) => p.status !== "down" && Number.isFinite(p.latencyMs))
       .map((p) => p.latencyMs)
@@ -107,276 +179,208 @@ export function MonitorSparkline({
     return isLatencySpike ? "degraded" : "healthy";
   }, [isError, status, latest?.status, latest?.mode, effectiveLatency, points]);
 
-  const coords = useMemo(() => {
+  const sampleNorms = useMemo(() => {
     if (points.length === 0) return [];
-    const maxVal = Math.max(100, ...points.map((p) => p.latencyMs || 0));
-    const range = Math.max(1, maxVal);
-    return points.map((p, idx) => {
-      const x =
-        points.length === 1 ? width / 2 : (idx / (points.length - 1)) * (width - 10) + 5;
-      const norm = Math.max(0, p.latencyMs || 0) / range;
-      const y = height - padY - norm * (height - padY * 2);
-      return { x, y, p };
-    });
+    const maxVal = Math.max(120, ...points.map((p) => p.latencyMs || 0));
+    return points.map((p) => Math.min(1, Math.max(0.08, (p.latencyMs || 0) / maxVal)));
   }, [points]);
 
-  const linePathD = useMemo(() => {
-    if (coords.length === 0) return "";
-    if (coords.length === 1) {
-      return `M 4,${coords[0].y.toFixed(1)} L ${width - 4},${coords[0].y.toFixed(1)}`;
-    }
-    return coords
-      .map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)},${c.y.toFixed(1)}`)
-      .join(" ");
-  }, [coords]);
+  const initialPaths = useMemo(
+    () => buildSmoothWavePaths(sampleNorms, width, height, padY, 0, healthState),
+    [sampleNorms, healthState]
+  );
 
-  const areaPath = useMemo(() => {
-    if (coords.length <= 1) return "";
-    return `M ${coords[0].x.toFixed(1)},${height} L ${coords
-      .map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`)
-      .join(" L ")} L ${coords[coords.length - 1].x.toFixed(1)},${height} Z`;
-  }, [coords]);
-
-  const latestSignature = `${points.length}:${latest?.timestamp || ""}:${latest?.latencyMs ?? ""}`;
-
-  // Animate pending scanner bar when awaiting first samples
+  // Continuous anime.js wave phase + glowing ray sweep driven directly on SVG DOM nodes
   useEffect(() => {
-    if (points.length > 0 || !scanRectRef.current) return;
-    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      return;
-    }
-    const scanEl = scanRectRef.current;
-    anime.remove(scanEl);
-    const scanAnim = anime({
-      targets: scanEl,
-      translateX: [0, width - 28],
-      duration: healthState === "down" ? 800 : 1800,
-      direction: "alternate",
-      easing: "easeInOutSine",
-      loop: true,
-    });
-    return () => {
-      scanAnim.pause();
-      anime.remove(scanEl);
-    };
-  }, [points.length, healthState]);
+    const waveEl = wavePathRef.current;
+    const areaEl = areaPathRef.current;
+    const gradEl = rayGradRef.current;
+    const dotEl = beaconDotRef.current;
+    const ringEl = beaconRingRef.current;
+    if (!waveEl) return;
 
-  // Real-time anime.js telemetry motion driven directly by healthState & incoming sample updates
-  useEffect(() => {
-    if (points.length === 0) return;
-    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reducedMotion) {
+      waveEl.setAttribute("d", initialPaths.lineD);
+      if (areaEl) areaEl.setAttribute("d", initialPaths.areaD);
       return;
     }
 
-    const baseEl = basePathRef.current;
-    const tracerEl = tracerPathRef.current;
-    const haloEl = beaconRingRef.current;
-    const grpEl = groupRef.current;
-    const animations: anime.AnimeInstance[] = [];
+    const anims: anime.AnimeInstance[] = [];
+    const flowDriver = { phase: 0 };
 
-    if (tracerEl && linePathD) {
-      const len = Math.max(40, tracerEl.getTotalLength ? tracerEl.getTotalLength() : 140);
-      const packetLen = healthState === "down" ? 10 : healthState === "degraded" ? 16 : 22;
-      tracerEl.setAttribute("stroke-dasharray", `${packetLen} ${len + 30}`);
+    const flowDuration =
+      healthState === "down"
+        ? 900
+        : healthState === "degraded"
+          ? 1150
+          : healthState === "pending"
+            ? 2400
+            : 2800;
 
-      animations.push(
+    anims.push(
+      anime({
+        targets: flowDriver,
+        phase: Math.PI * 2,
+        duration: flowDuration,
+        easing: "linear",
+        loop: true,
+        update: () => {
+          const next = buildSmoothWavePaths(
+            sampleNorms,
+            width,
+            height,
+            padY,
+            flowDriver.phase,
+            healthState
+          );
+          waveEl.setAttribute("d", next.lineD);
+          if (areaEl) areaEl.setAttribute("d", next.areaD);
+          if (dotEl) {
+            dotEl.setAttribute("cx", next.lastX.toFixed(1));
+            dotEl.setAttribute("cy", next.lastY.toFixed(1));
+          }
+          if (ringEl) {
+            ringEl.setAttribute("cx", next.lastX.toFixed(1));
+            ringEl.setAttribute("cy", next.lastY.toFixed(1));
+          }
+          if (gradEl) {
+            const x1 = Math.round(15 + Math.sin(flowDriver.phase) * 35);
+            const x2 = x1 + 70;
+            gradEl.setAttribute("x1", `${x1}%`);
+            gradEl.setAttribute("x2", `${x2}%`);
+          }
+        },
+      })
+    );
+
+    if (ringEl) {
+      anims.push(
         anime({
-          targets: tracerEl,
-          strokeDashoffset: [packetLen, -(len + 12)],
-          duration: healthState === "down" ? 650 : healthState === "degraded" ? 1050 : 2400,
-          easing: "linear",
-          loop: true,
-        })
-      );
-    }
-
-    if (haloEl) {
-      animations.push(
-        anime({
-          targets: haloEl,
-          r: healthState === "down" ? [2.5, 7.2] : healthState === "degraded" ? [2.2, 6] : [2, 4.8],
-          opacity: healthState === "down" ? [0.95, 0] : [0.8, 0],
-          duration: healthState === "down" ? 650 : healthState === "degraded" ? 950 : 2100,
+          targets: ringEl,
+          r: healthState === "down" ? [2.6, 7.2] : healthState === "degraded" ? [2.4, 6.2] : [2.2, 5.2],
+          opacity: healthState === "down" ? [0.95, 0] : [0.75, 0],
+          duration: healthState === "down" ? 650 : healthState === "degraded" ? 950 : 2200,
           easing: "easeOutExpo",
           loop: true,
         })
       );
     }
 
-    if (grpEl && healthState === "degraded") {
-      animations.push(
+    if (healthState === "down") {
+      anims.push(
         anime({
-          targets: grpEl,
-          translateY: [-0.8, 0.8],
-          duration: 240,
-          direction: "alternate",
-          easing: "easeInOutSine",
-          loop: true,
-        })
-      );
-    } else if (baseEl && healthState === "down") {
-      animations.push(
-        anime({
-          targets: baseEl,
+          targets: waveEl,
           opacity: [1, 0.35, 1],
           duration: 650,
           easing: "easeInOutQuad",
           loop: true,
         })
       );
-    } else if (baseEl) {
-      baseEl.style.opacity = "1";
+    } else {
+      waveEl.style.opacity = "1";
     }
 
     return () => {
-      for (const anim of animations) anim.pause();
-      anime.remove([baseEl, tracerEl, haloEl, grpEl].filter(Boolean));
+      for (const a of anims) a.pause();
+      anime.remove([waveEl, areaEl, gradEl, dotEl, ringEl].filter(Boolean));
     };
-  }, [points.length, healthState, linePathD, latestSignature]);
-
-  if (points.length === 0) {
-    const isOfflinePending = healthState === "down";
-    return (
-      <div
-        className={`h-9 flex items-center justify-between gap-2 px-2 rounded border border-dashed ${
-          isOfflinePending
-            ? "bg-red-50/70 border-red-200 text-red-600"
-            : "bg-gray-50/80 border-gray-200 text-gray-400"
-        }`}
-      >
-        <svg viewBox={`0 0 ${width} 14`} className="w-full h-3.5 overflow-hidden" aria-label="Scanning monitor">
-          <line
-            x1="4"
-            y1="7"
-            x2={width - 4}
-            y2="7"
-            stroke={isOfflinePending ? "#fca5a5" : "#e5e7eb"}
-            strokeWidth="1.5"
-            strokeDasharray="3 3"
-          />
-          <rect
-            ref={scanRectRef}
-            x="0"
-            y="4"
-            width="28"
-            height="6"
-            rx="3"
-            fill={isOfflinePending ? "#ef4444" : "#10b981"}
-            opacity="0.75"
-          />
-        </svg>
-        <span className="text-[9px] font-mono uppercase tracking-wider shrink-0">
-          {isOfflinePending ? "DOWN" : "SCANNING"}
-        </span>
-      </div>
-    );
-  }
+  }, [sampleNorms, healthState, initialPaths]);
 
   const theme =
     healthState === "down"
       ? {
           stroke: "#dc2626",
-          glow: "#f87171",
-          boxClass: "bg-red-50/70 border-red-200",
+          crest: "#fca5a5",
+          boxClass: "bg-red-50/75 border-red-200",
           badgeClass: "bg-red-100 text-red-700",
-          badgeText: "FAULT",
+          badgeText: "DOWN",
         }
       : healthState === "degraded"
         ? {
             stroke: "#ea580c",
-            glow: "#fbbf24",
-            boxClass: "bg-amber-50/70 border-amber-200",
+            crest: "#fde047",
+            boxClass: "bg-amber-50/75 border-amber-200",
             badgeClass: "bg-amber-100 text-amber-800",
             badgeText: "SPIKE",
           }
-        : {
-            stroke: "#10b981",
-            glow: "#6ee7b7",
-            boxClass: "bg-gray-50/80 border-gray-100",
-            badgeClass: "bg-emerald-100/80 text-emerald-700",
-            badgeText: "LIVE",
-          };
-
-  const latestCoord = coords[coords.length - 1];
+        : healthState === "pending"
+          ? {
+              stroke: "#0d9488",
+              crest: "#99f6e4",
+              boxClass: "bg-gray-50/80 border-gray-200",
+              badgeClass: "bg-zinc-100 text-zinc-600",
+              badgeText: "FLOW",
+            }
+          : {
+              stroke: "#10b981",
+              crest: "#a7f3d0",
+              boxClass: "bg-gray-50/80 border-gray-100",
+              badgeClass: "bg-emerald-100/80 text-emerald-700",
+              badgeText: "LIVE",
+            };
 
   return (
     <div
       className={`flex items-center justify-between gap-2 border rounded px-2 py-1 transition-colors duration-300 ${theme.boxClass}`}
-      title={`State: ${theme.badgeText} • Last ${points.length} checks • Latest: ${effectiveLatency}ms`}
+      title={
+        points.length > 0
+          ? `State: ${theme.badgeText} • Last ${points.length} checks • Latest: ${effectiveLatency}ms`
+          : `State: ${theme.badgeText} • Live telemetry flow`
+      }
     >
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="w-full h-8 overflow-visible"
-        aria-label="Live monitor telemetry sparkline"
+        aria-label="Live monitor flowing wave sparkline"
       >
         <defs>
-          <linearGradient id={`grad-${safeId}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor={theme.stroke} stopOpacity="0.28" />
+          <linearGradient id={`area-${safeId}`} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor={theme.stroke} stopOpacity="0.25" />
             <stop offset="100%" stopColor={theme.stroke} stopOpacity="0.02" />
           </linearGradient>
+          <linearGradient ref={rayGradRef} id={`ray-${safeId}`} x1="0%" y1="0%" x2="80%" y2="0%">
+            <stop offset="0%" stopColor={theme.stroke} />
+            <stop offset="50%" stopColor={theme.crest} />
+            <stop offset="100%" stopColor={theme.stroke} />
+          </linearGradient>
         </defs>
-        <g ref={groupRef}>
-          {areaPath && <path d={areaPath} fill={`url(#grad-${safeId})`} />}
-          {linePathD && (
-            <path
-              ref={basePathRef}
-              d={linePathD}
-              fill="none"
-              stroke={theme.stroke}
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeDasharray={healthState === "down" ? "4 3" : undefined}
-            />
-          )}
-          {linePathD && (
-            <path
-              ref={tracerPathRef}
-              d={linePathD}
-              fill="none"
-              stroke={theme.glow}
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
-          {coords.map((c, idx) =>
-            c.p.status === "down" && idx !== coords.length - 1 ? (
-              <circle
-                key={`${c.p.timestamp}-${idx}`}
-                cx={c.x}
-                cy={c.y}
-                r={2.1}
-                fill="#dc2626"
-              />
-            ) : null
-          )}
-          {latestCoord && (
-            <>
-              <circle
-                ref={beaconRingRef}
-                cx={latestCoord.x}
-                cy={latestCoord.y}
-                r={2.4}
-                fill={theme.stroke}
-                opacity="0.7"
-              />
-              <circle
-                cx={latestCoord.x}
-                cy={latestCoord.y}
-                r={2.3}
-                fill={healthState === "down" ? "#dc2626" : theme.stroke}
-              />
-            </>
-          )}
-        </g>
+        <path ref={areaPathRef} d={initialPaths.areaD} fill={`url(#area-${safeId})`} />
+        <path
+          ref={wavePathRef}
+          d={initialPaths.lineD}
+          fill="none"
+          stroke={healthState === "down" ? theme.stroke : `url(#ray-${safeId})`}
+          strokeWidth={healthState === "degraded" ? "2.1" : "1.9"}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray={healthState === "down" ? "5 4" : undefined}
+        />
+        <circle
+          ref={beaconRingRef}
+          cx={initialPaths.lastX}
+          cy={initialPaths.lastY}
+          r={2.5}
+          fill={theme.stroke}
+          opacity="0.7"
+        />
+        <circle
+          ref={beaconDotRef}
+          cx={initialPaths.lastX}
+          cy={initialPaths.lastY}
+          r={2.4}
+          fill={theme.stroke}
+        />
       </svg>
       <div className="flex flex-col items-end shrink-0 leading-tight">
         <span className={`px-1.5 py-0.5 text-[8px] font-mono font-bold uppercase rounded ${theme.badgeClass}`}>
           {theme.badgeText}
         </span>
         <span className="text-[9px] font-mono text-gray-500 tabular-nums mt-0.5">
-          {points.length}pt
+          {points.length > 0 ? `${points.length}pt` : "WAIT"}
         </span>
       </div>
     </div>
