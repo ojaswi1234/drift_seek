@@ -92,16 +92,39 @@ const SPEC_ROWS: SpecRow[] = [
 ];
 
 interface HeartbeatParams {
-  beatAmp: number;
+  ecgWeight: number;
+  scanWeight: number;
+  driftWeight: number;
   beatDensity: number;
   speed: number;
   noiseAmp: number;
 }
 
 const ECG_MODE_PARAMS: Record<VisualMode, HeartbeatParams> = {
-  synced: { beatAmp: 0.72, beatDensity: 2.3, speed: 0.014, noiseAmp: 0 },
-  scanning: { beatAmp: 0.85, beatDensity: 2.6, speed: 0.022, noiseAmp: 0.4 },
-  drift: { beatAmp: 1.05, beatDensity: 3.4, speed: 0.032, noiseAmp: 1.3 },
+  synced: {
+    ecgWeight: 1,
+    scanWeight: 0,
+    driftWeight: 0,
+    beatDensity: 2.0,
+    speed: 0.0045,
+    noiseAmp: 0,
+  },
+  scanning: {
+    ecgWeight: 0,
+    scanWeight: 1,
+    driftWeight: 0,
+    beatDensity: 2.6,
+    speed: 0.007,
+    noiseAmp: 0,
+  },
+  drift: {
+    ecgWeight: 0,
+    scanWeight: 0,
+    driftWeight: 1,
+    beatDensity: 2.8,
+    speed: 0.01,
+    noiseAmp: 0.5,
+  },
 };
 
 function resolveAnime(): typeof anime {
@@ -110,17 +133,41 @@ function resolveAnime(): typeof anime {
   return wrapped?.default || anime;
 }
 
+// Healthy P-QRS-T heartbeat pulse
 function evalPQRST(u: number): number {
   const g = (center: number, width: number, height: number) => {
     const d = (u - center) / width;
     return height * Math.exp(-(d * d));
   };
   return (
-    g(0.18, 0.032, -2.2) +
-    g(0.28, 0.012, 3.6) +
-    g(0.32, 0.015, -14.5) +
-    g(0.36, 0.013, 5.2) +
-    g(0.54, 0.048, -3.5)
+    g(0.18, 0.032, -2.0) +
+    g(0.28, 0.012, 3.2) +
+    g(0.32, 0.015, -13.5) +
+    g(0.36, 0.013, 4.8) +
+    g(0.54, 0.048, -3.0)
+  );
+}
+
+// Scanning digital probe step pulse
+function evalScanPulse(u: number): number {
+  const stepRise = 0.5 * (1 + Math.tanh((u - 0.18) * 42));
+  const stepFall = 0.5 * (1 + Math.tanh((u - 0.36) * 42));
+  const echo = -3.2 * Math.exp(-Math.pow((u - 0.52) / 0.055, 2));
+  return -9.5 * (stepRise - stepFall) + echo;
+}
+
+// Drift mismatch irregular double-spike anomaly wave
+function evalAnomalySpike(u: number): number {
+  const g = (center: number, width: number, height: number) => {
+    const d = (u - center) / width;
+    return height * Math.exp(-(d * d));
+  };
+  return (
+    g(0.18, 0.02, -13.0) +
+    g(0.28, 0.022, 9.5) +
+    g(0.39, 0.02, -11.5) +
+    g(0.51, 0.026, 6.5) +
+    g(0.68, 0.04, -3.5)
   );
 }
 
@@ -130,7 +177,7 @@ function buildLandingEcgPath(
   phaseCycles: number,
   params: HeartbeatParams
 ): { lineD: string; lastX: number; lastY: number } {
-  const numPts = 72;
+  const numPts = 84;
   const xStart = 2;
   const xEnd = width - 6;
   const spanX = xEnd - xStart;
@@ -145,14 +192,19 @@ function buildLandingEcgPath(
     const x = xStart + t * spanX;
     const rawPhase = t * params.beatDensity + phaseCycles;
     const u = ((rawPhase % 1) + 1) % 1;
-    const ecgOffset = evalPQRST(u) * params.beatAmp;
+
+    const patternOffset =
+      evalPQRST(u) * params.ecgWeight +
+      evalScanPulse(u) * params.scanWeight +
+      evalAnomalySpike(u) * params.driftWeight;
+
     const jitter =
       params.noiseAmp > 0
-        ? (Math.sin(t * 44 + phaseCycles * 24) + Math.cos(t * 67 - phaseCycles * 18)) *
+        ? (Math.sin(t * 40 + phaseCycles * 18) + Math.cos(t * 62 - phaseCycles * 14)) *
           0.5 *
           params.noiseAmp
         : 0;
-    const y = Math.min(height - 3, Math.max(3, centerY + ecgOffset + jitter));
+    const y = Math.min(height - 3, Math.max(3, centerY + patternOffset + jitter));
     lineD += `${i === 0 ? "M" : " L"} ${x.toFixed(1)},${y.toFixed(1)}`;
     lastX = x;
     lastY = y;
@@ -249,11 +301,13 @@ export default function SpecDriftVisualizer({
 
     const morphAnim = animeFn({
       targets: paramsObj,
-      beatAmp: target.beatAmp,
+      ecgWeight: target.ecgWeight,
+      scanWeight: target.scanWeight,
+      driftWeight: target.driftWeight,
       beatDensity: target.beatDensity,
       speed: target.speed,
       noiseAmp: target.noiseAmp,
-      duration: 240,
+      duration: 300,
       easing: "easeOutCubic",
     });
 
