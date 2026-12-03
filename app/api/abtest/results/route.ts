@@ -1,79 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/db_connect';
 import ABTestLogs from '@/lib/models/ABTestLogs';
+import { ensureABTestIndexes } from '@/lib/abtest/indexes';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
-import { getGitHubAccessToken, parseJsonBody, safeTimingEqual } from '@/lib/auth/session';
+import { parseJsonBody, safeTimingEqual } from '@/lib/auth/session';
 import { abTestResultPayloadSchema, parseGitHubRepoUrl } from '@/lib/validation/schemas';
-
-async function fetchAllUserRepoUrls(accessToken: string): Promise<string[]> {
-  const urls: string[] = [];
-  for (let page = 1; page <= 5; page++) {
-    const res = await fetch(
-      `https://api.github.com/user/repos?per_page=100&page=${page}&sort=updated`,
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: 'application/vnd.github.v3+json',
-        },
-      }
-    );
-
-    if (!res.ok) {
-      throw new Error(`GitHub API error: ${res.status}`);
-    }
-
-    const reposData = await res.json();
-    if (!Array.isArray(reposData) || reposData.length === 0) {
-      break;
-    }
-
-    for (const repo of reposData) {
-      if (typeof repo?.html_url === 'string') {
-        urls.push(repo.html_url);
-      }
-    }
-
-    if (reposData.length < 100) break;
-  }
-  return urls;
-}
 
 export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
-    const accessToken = await getGitHubAccessToken(req);
-
-    if (!session || !accessToken) {
+    if (!session || !session.user?.email) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
     const { searchParams } = new URL(req.url);
     const filterUrlParam = searchParams.get('url');
-    let canonicalFilterUrl: string | null = null;
+    let filterRepoKey: string | null = null;
     if (filterUrlParam) {
       const parsed = parseGitHubRepoUrl(filterUrlParam);
       if (!parsed) {
-        return NextResponse.json({ success: false, error: 'Invalid repository URL filter' }, { status: 400 });
+        return NextResponse.json(
+          { success: false, error: 'Invalid repository URL filter' },
+          { status: 400 }
+        );
       }
-      canonicalFilterUrl = parsed.canonicalUrl;
-    }
-
-    const userGithubUrls = await fetchAllUserRepoUrls(accessToken);
-    if (canonicalFilterUrl && !userGithubUrls.includes(canonicalFilterUrl)) {
-      return NextResponse.json({ success: true, data: [] });
-    }
-
-    const queryUrls = canonicalFilterUrl ? [canonicalFilterUrl] : userGithubUrls;
-    if (queryUrls.length === 0) {
-      return NextResponse.json({ success: true, data: [] });
+      filterRepoKey = parsed.repoKey;
     }
 
     await dbConnect();
-    const logs = await ABTestLogs.find(
-      { githubUrl: { $in: queryUrls } },
-      { abTests: { $slice: -20 } }
-    ).lean();
+    await ensureABTestIndexes();
+
+    // Strictly tenant-scoped: users can ONLY view A/B test runs belonging to their own account
+    const query: Record<string, unknown> = { ownerEmail: session.user.email };
+    if (filterRepoKey) {
+      query.repoKey = filterRepoKey;
+    }
+
+    const logs = await ABTestLogs.find(query, { abTests: { $slice: -20 } }).lean();
 
     const sortedLogs = logs
       .map((doc) => ({
@@ -94,7 +58,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: true, data: sortedLogs });
   } catch (error) {
     console.error('GET /api/abtest/results error:', error);
-    return NextResponse.json({ success: false, error: 'Failed to fetch A/B test results' }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: 'Failed to fetch A/B test results' },
+      { status: 500 }
+    );
   }
 }
 
@@ -132,18 +99,55 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'Invalid GitHub URL' }, { status: 400 });
     }
 
+    const { runId, testData } = validation.data;
     const testEntry = {
-      ...validation.data.testData,
-      testedAt: validation.data.testData.testedAt
-        ? new Date(validation.data.testData.testedAt)
-        : new Date(),
+      ...testData,
+      runId: runId || undefined,
+      status: testData.status || 'completed',
+      testedAt: testData.testedAt ? new Date(testData.testedAt) : new Date(),
     };
 
     await dbConnect();
+    await ensureABTestIndexes();
+
+    // Prefer updating the correlated queued entry under the original triggering tenant
+    if (runId) {
+      const updated = await ABTestLogs.findOneAndUpdate(
+        { repoKey: parsedRepo.repoKey, 'abTests.runId': runId },
+        {
+          $set: {
+            'abTests.$.testedAt': testEntry.testedAt,
+            'abTests.$.status': testEntry.status,
+            'abTests.$.baselineBranch': testEntry.baselineBranch,
+            'abTests.$.candidateBranch': testEntry.candidateBranch,
+            'abTests.$.detectedStack': testEntry.detectedStack,
+            'abTests.$.gateMode': testEntry.gateMode,
+            'abTests.$.testPath': testEntry.testPath,
+            'abTests.$.failureReason': testEntry.failureReason,
+            'abTests.$.workflowRunUrl': testEntry.workflowRunUrl,
+            'abTests.$.baselineMetrics': testEntry.baselineMetrics,
+            'abTests.$.candidateMetrics': testEntry.candidateMetrics,
+            'abTests.$.passed': testEntry.passed,
+          },
+        },
+        { new: true }
+      );
+
+      if (updated) {
+        return NextResponse.json({ success: true, data: updated }, { status: 200 });
+      }
+    }
+
+    // Fallback for manual GitHub workflow_dispatch runs without UI-originated runId
+    const fallbackOwner = 'workflow-manual';
     const logEntity = await ABTestLogs.findOneAndUpdate(
-      { githubUrl: parsedRepo.canonicalUrl },
+      { ownerEmail: fallbackOwner, repoKey: parsedRepo.repoKey },
       {
-        $setOnInsert: { githubUrl: parsedRepo.canonicalUrl },
+        $setOnInsert: {
+          ownerEmail: fallbackOwner,
+          repoKey: parsedRepo.repoKey,
+          githubUrl: parsedRepo.canonicalUrl,
+        },
         $push: {
           abTests: {
             $each: [testEntry],
@@ -157,6 +161,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: true, data: logEntity }, { status: 201 });
   } catch (error) {
     console.error('POST /api/abtest/results error:', error);
-    return NextResponse.json({ success: false, error: 'Failed to save A/B test results' }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: 'Failed to save A/B test results' },
+      { status: 500 }
+    );
   }
 }

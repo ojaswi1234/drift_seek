@@ -1,6 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { NextRequest, NextResponse } from 'next/server';
+import dbConnect from '@/lib/db_connect';
+import ABTestLogs from '@/lib/models/ABTestLogs';
+import { ensureABTestIndexes } from '@/lib/abtest/indexes';
 import { parseGitHubRepoUrl, triggerABTestSchema } from '@/lib/validation/schemas';
 import { rateLimit, rateLimiters } from '@/lib/rateLimiter';
 import { getGitHubAccessToken, parseJsonBody } from '@/lib/auth/session';
@@ -63,7 +67,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { githubUrl, branches, buildCommand, startCommand } = validationResult.data;
+    const { githubUrl, branches, buildCommand, startCommand, testPath, port, gateMode } =
+      validationResult.data;
     const parsedRepo = parseGitHubRepoUrl(githubUrl);
     if (!parsedRepo) {
       return NextResponse.json(
@@ -72,9 +77,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { owner, repo } = parsedRepo;
+    const { owner, repo, repoKey, canonicalUrl } = parsedRepo;
 
-    // Verify authenticated user has push/admin permission on target repository
+    // Verify authenticated user has push/admin/maintain permission on target repository
     const repoAuthRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -90,13 +95,48 @@ export async function POST(req: NextRequest) {
     }
 
     const repoInfo = (await repoAuthRes.json()) as {
+      private?: boolean;
+      default_branch?: string;
       permissions?: { admin?: boolean; maintain?: boolean; push?: boolean };
     };
+
     if (!repoInfo.permissions?.push && !repoInfo.permissions?.admin && !repoInfo.permissions?.maintain) {
       return NextResponse.json(
         { success: false, error: 'Forbidden: Write access to the target repository is required' },
         { status: 403, headers: rlHeaders }
       );
+    }
+
+    let dispatchTargetRepo = 'ojaswi1234/drift_seek';
+    let dispatchRef = 'main';
+    let dispatchAuthToken = githubToken;
+
+    // Never expose user OAuth tokens or private repo code on the shared public central runner.
+    if (repoInfo.private) {
+      const selfWorkflowRes = await fetch(
+        `https://api.github.com/repos/${owner}/${repo}/actions/workflows/ab-test.yml`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            Accept: 'application/vnd.github.v3+json',
+          },
+        }
+      );
+
+      if (!selfWorkflowRes.ok) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              'Private repositories cannot run on DriftSeek’s shared public runner to prevent source/credential exposure. Make the repo public or install .github/workflows/ab-test.yml in your repository.',
+          },
+          { status: 403, headers: rlHeaders }
+        );
+      }
+
+      dispatchTargetRepo = `${owner}/${repo}`;
+      dispatchRef = repoInfo.default_branch || branches[0];
+      dispatchAuthToken = accessToken;
     }
 
     // Trusted server-configured callback base URL (never trust spoofable Origin header)
@@ -109,26 +149,79 @@ export async function POST(req: NextRequest) {
     ).replace(/\/+$/, '');
 
     const [baselineBranch, candidateBranch] = branches;
+    const runId = randomUUID();
+    const resolvedGateMode = gateMode || 'regression-guard';
+    const resolvedTestPath = testPath?.trim() || 'auto';
+
+    await dbConnect();
+    await ensureABTestIndexes();
+
+    const queuedEntry = {
+      runId,
+      testedAt: new Date(),
+      status: 'queued' as const,
+      baselineBranch,
+      candidateBranch,
+      gateMode: resolvedGateMode,
+      testPath: resolvedTestPath,
+      passed: false,
+      baselineMetrics: {
+        requestsPerSecond: 0,
+        latencyAverage: 0,
+        latency99th: 0,
+        successRate: 0,
+      },
+      candidateMetrics: {
+        requestsPerSecond: 0,
+        latencyAverage: 0,
+        latency99th: 0,
+        successRate: 0,
+      },
+    };
+
+    await ABTestLogs.findOneAndUpdate(
+      { ownerEmail: session.user.email, repoKey },
+      {
+        $setOnInsert: {
+          ownerEmail: session.user.email,
+          repoKey,
+          githubUrl: canonicalUrl,
+        },
+        $push: {
+          abTests: {
+            $each: [queuedEntry],
+            $slice: -100,
+          },
+        },
+      },
+      { upsert: true, new: true }
+    );
+
+    const dispatchInputs: Record<string, string> = {
+      run_id: runId,
+      target_repo: `${owner}/${repo}`,
+      baseline_branch: baselineBranch,
+      candidate_branch: candidateBranch,
+      seek_api_url: trustedBaseUrl,
+      gate_mode: resolvedGateMode,
+      test_path: resolvedTestPath,
+      ...(port ? { app_port: String(port) } : {}),
+      ...(buildCommand?.trim() ? { build_command: buildCommand.trim() } : {}),
+      ...(startCommand?.trim() ? { start_command: startCommand.trim() } : {}),
+    };
 
     const dispatchResponse = await fetch(
-      `https://api.github.com/repos/ojaswi1234/drift_seek/actions/workflows/ab-test.yml/dispatches`,
+      `https://api.github.com/repos/${dispatchTargetRepo}/actions/workflows/ab-test.yml/dispatches`,
       {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${githubToken}`,
+          Authorization: `Bearer ${dispatchAuthToken}`,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          ref: 'main',
-          inputs: {
-            target_repo: `${owner}/${repo}`,
-            baseline_branch: baselineBranch,
-            candidate_branch: candidateBranch,
-            seek_api_url: trustedBaseUrl,
-            ...(buildCommand ? { build_command: buildCommand } : {}),
-            ...(startCommand ? { start_command: startCommand } : {}),
-          },
+          ref: dispatchRef,
+          inputs: dispatchInputs,
         }),
       }
     );
@@ -136,18 +229,33 @@ export async function POST(req: NextRequest) {
     if (!dispatchResponse.ok) {
       const errorData = await dispatchResponse.text();
       console.error('Failed to trigger GitHub Action:', errorData);
+
+      await ABTestLogs.updateOne(
+        { ownerEmail: session.user.email, repoKey, 'abTests.runId': runId },
+        {
+          $set: {
+            'abTests.$.status': 'failed',
+            'abTests.$.failureReason': 'Failed to dispatch GitHub Actions workflow.',
+          },
+        }
+      ).catch(() => {});
+
       return NextResponse.json(
         {
           success: false,
           error:
-            'Failed to trigger the central A/B workflow. Verify GITHUB_ACTION_TRIGGER_TOKEN and workflow configuration.',
+            'Failed to trigger the A/B workflow. Verify GITHUB_ACTION_TRIGGER_TOKEN and workflow configuration.',
         },
         { status: dispatchResponse.status, headers: rlHeaders }
       );
     }
 
     return NextResponse.json(
-      { success: true, message: 'A/B Performance Test pipeline started' },
+      {
+        success: true,
+        runId,
+        message: 'Sandboxed A/B Performance Test pipeline started',
+      },
       { status: 200, headers: rlHeaders }
     );
   } catch (error) {

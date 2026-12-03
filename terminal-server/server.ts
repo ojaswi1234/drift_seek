@@ -67,11 +67,12 @@ const protoDescriptor = grpc.loadPackageDefinition(
 ) as unknown as ExecutionDescriptor;
 const executionProto = protoDescriptor.driftseeker.execution;
 
-function buildStressDockerArgs(githubUrl: string): string[] {
+function buildStressDockerArgs(githubUrl: string, branch = 'main'): string[] {
+  const safeBranch = /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(branch) ? branch : 'main';
   const innerScript =
     'apk add --no-cache git > /dev/null 2>&1 && ' +
     'npm install -g autocannon > /dev/null 2>&1 && ' +
-    'git clone --depth 1 "$1" /temp_app > /dev/null 2>&1 && ' +
+    'git clone --depth 1 --branch "$2" "$1" /temp_app > /dev/null 2>&1 && ' +
     'cd /temp_app && ' +
     'npm install --legacy-peer-deps > /dev/null 2>&1 && ' +
     'npm run build --if-present > /dev/null 2>&1 && ' +
@@ -90,6 +91,7 @@ function buildStressDockerArgs(githubUrl: string): string[] {
     innerScript,
     '_',
     githubUrl,
+    safeBranch,
   ];
 }
 
@@ -375,66 +377,50 @@ app.post('/run-github-stress-test', (req, res) => {
     return res.status(400).json({ success: false, error: 'Invalid GitHub URL' });
   }
 
-  const safeBranch = typeof branch === 'string' && branch.trim() ? branch.trim() : 'main';
-  res.json({ success: true, message: 'Pipeline started in background' });
+  const safeBranch =
+    typeof branch === 'string' && /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(branch.trim())
+      ? branch.trim()
+      : 'main';
+  res.json({ success: true, branch: safeBranch, message: 'Stress test started in background' });
 
-  execFile('docker', buildStressDockerArgs(githubUrl.trim()), { maxBuffer: 1024 * 1024 * 10 }, async (error, stdout, stderr) => {
-    if (error) {
-      console.error('[STRESS ENGINE FATAL]', stderr);
-      return;
-    }
-
-    try {
-      const startIdx = stdout ? stdout.indexOf('{') : -1;
-      if (startIdx === -1) {
-        throw new Error('autocannon did not emit JSON output');
+  execFile(
+    'docker',
+    buildStressDockerArgs(githubUrl.trim(), safeBranch),
+    { maxBuffer: 1024 * 1024 * 10 },
+    async (error, stdout, stderr) => {
+      if (error) {
+        console.error('[STRESS ENGINE FATAL]', stderr);
+        return;
       }
 
-      const cleanStdout = stdout.substring(startIdx);
-      const stats = JSON.parse(cleanStdout) as {
-        requests?: { sent?: number; total?: number; average?: number };
-        latency?: { average?: number; p99?: number };
-        '2xx'?: number;
-      };
+      try {
+        const startIdx = stdout ? stdout.indexOf('{') : -1;
+        if (startIdx === -1) {
+          throw new Error('autocannon did not emit JSON output');
+        }
 
-      const totalReqs = Number(stats.requests?.sent || stats.requests?.total || 0);
-      const successReqs = Number(stats['2xx'] || 0);
-      const successRate = totalReqs > 0 ? Number(((successReqs / totalReqs) * 100).toFixed(2)) : 0;
+        const cleanStdout = stdout.substring(startIdx);
+        const stats = JSON.parse(cleanStdout) as {
+          requests?: { sent?: number; total?: number; average?: number };
+          latency?: { average?: number; p99?: number };
+          '2xx'?: number;
+        };
 
-      const runMetrics = {
-        requestsPerSecond: Number(stats.requests?.average || 0),
-        latencyAverage: Number(stats.latency?.average || 0),
-        latency99th: Number(stats.latency?.p99 || 0),
-        successRate,
-      };
+        const totalReqs = Number(stats.requests?.sent || stats.requests?.total || 0);
+        const successReqs = Number(stats['2xx'] || 0);
+        const successRate = totalReqs > 0 ? Number(((successReqs / totalReqs) * 100).toFixed(2)) : 0;
 
-      const targetVercelUrl = (
-        process.env.NEXT_PUBLIC_API_BASE_URL || 'https://drift-seek.vercel.app'
-      ).replace(/\/+$/, '');
-
-      const callbackRes = await fetch(`${targetVercelUrl}/api/abtest/results`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-seek-api-token': expectedToken,
-        },
-        body: JSON.stringify({
+        console.log('[STRESS ENGINE COMPLETED]', {
           githubUrl: githubUrl.trim(),
-          testData: {
-            baselineBranch: safeBranch,
-            candidateBranch: safeBranch,
-            baselineMetrics: runMetrics,
-            candidateMetrics: runMetrics,
-            passed: successRate >= 99.9,
-          },
-        }),
-      });
-
-      if (!callbackRes.ok) {
-        console.error('[STRESS ENGINE] Callback rejected:', callbackRes.status);
+          branch: safeBranch,
+          rps: Number(stats.requests?.average || 0),
+          latencyAvgMs: Number(stats.latency?.average || 0),
+          latencyP99Ms: Number(stats.latency?.p99 || 0),
+          successRate,
+        });
+      } catch (parseError) {
+        console.error('[STRESS ENGINE JSON PARSE ERROR]', parseError);
       }
-    } catch (parseError) {
-      console.error('[STRESS ENGINE JSON PARSE ERROR]', parseError);
     }
-  });
+  );
 });

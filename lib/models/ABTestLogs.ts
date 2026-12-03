@@ -1,29 +1,57 @@
 import mongoose from 'mongoose';
 
-const ABTestLogsSchema = new mongoose.Schema({
-  githubUrl: { type: String, required: true, unique: true },
-  ownerEmail: { type: String, index: true },
-  abTests: [
-    {
-      testedAt: { type: Date, default: Date.now },
-      baselineBranch: { type: String },
-      candidateBranch: { type: String },
-      baselineMetrics: {
-        requestsPerSecond: { type: Number },
-        latencyAverage: { type: Number },
-        latency99th: { type: Number },
-        successRate: { type: Number },
-      },
-      candidateMetrics: {
-        requestsPerSecond: { type: Number },
-        latencyAverage: { type: Number },
-        latency99th: { type: Number },
-        successRate: { type: Number },
-      },
-      passed: { type: Boolean },
+const MetricSetSchema = new mongoose.Schema(
+  {
+    requestsPerSecond: { type: Number, default: 0 },
+    latencyAverage: { type: Number, default: 0 },
+    latency50th: { type: Number, default: 0 },
+    latency95th: { type: Number, default: 0 },
+    latency99th: { type: Number, default: 0 },
+    successRate: { type: Number, default: 0 },
+    errors: { type: Number, default: 0 },
+    timeouts: { type: Number, default: 0 },
+    non2xx: { type: Number, default: 0 },
+    throughputBytesPerSec: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
+const ABTestRunSchema = new mongoose.Schema(
+  {
+    runId: { type: String, index: true },
+    testedAt: { type: Date, default: Date.now },
+    status: {
+      type: String,
+      enum: ['queued', 'running', 'completed', 'failed'],
+      default: 'completed',
     },
-  ],
+    baselineBranch: { type: String },
+    candidateBranch: { type: String },
+    detectedStack: { type: String },
+    gateMode: {
+      type: String,
+      enum: ['regression-guard', 'strict-speedup'],
+      default: 'regression-guard',
+    },
+    testPath: { type: String, default: '/' },
+    failureReason: { type: String },
+    workflowRunUrl: { type: String },
+    baselineMetrics: { type: MetricSetSchema },
+    candidateMetrics: { type: MetricSetSchema },
+    passed: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
+const ABTestLogsSchema = new mongoose.Schema({
+  githubUrl: { type: String, required: true },
+  repoKey: { type: String, required: true, index: true },
+  ownerEmail: { type: String, required: true, index: true },
+  abTests: [ABTestRunSchema],
 });
+
+// Strict per-tenant uniqueness: two users testing the same repo never collide or leak runs
+ABTestLogsSchema.index({ ownerEmail: 1, repoKey: 1 }, { unique: true });
 
 const ABTestLogs = mongoose.models.ABTestLogs || mongoose.model('ABTestLogs', ABTestLogsSchema);
 

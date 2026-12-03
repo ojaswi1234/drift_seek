@@ -10,6 +10,7 @@ function normalizeHttpUrl(val: string): string {
 }
 
 const SAFE_COMMAND_REGEX = /^[a-zA-Z0-9\s._:/=@-]+$/;
+const SAFE_TEST_PATH_REGEX = /^\/[a-zA-Z0-9_./?=&-]*$/;
 
 export const createMonitorSchema = z.object({
   name: z
@@ -37,7 +38,9 @@ export const objectIdSchema = z
   .string({ message: 'ID is required' })
   .regex(/^[0-9a-fA-F]{24}$/, 'Invalid ID format');
 
-export function parseGitHubRepoUrl(rawUrl: string): { owner: string; repo: string; canonicalUrl: string } | null {
+export function parseGitHubRepoUrl(
+  rawUrl: string
+): { owner: string; repo: string; repoKey: string; canonicalUrl: string } | null {
   try {
     const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'github.com') {
@@ -62,7 +65,12 @@ export function parseGitHubRepoUrl(rawUrl: string): { owner: string; repo: strin
     ) {
       return null;
     }
-    return { owner, repo, canonicalUrl: `https://github.com/${owner}/${repo}` };
+    return {
+      owner,
+      repo,
+      repoKey: `${owner}/${repo}`.toLowerCase(),
+      canonicalUrl: `https://github.com/${owner}/${repo}`,
+    };
   } catch {
     return null;
   }
@@ -97,7 +105,7 @@ export const triggerABTestSchema = z.object({
     .string()
     .trim()
     .max(200)
-    .refine((cmd) => SAFE_COMMAND_REGEX.test(cmd), {
+    .refine((cmd) => cmd === '' || SAFE_COMMAND_REGEX.test(cmd), {
       message: 'buildCommand contains disallowed shell characters',
     })
     .optional(),
@@ -105,10 +113,20 @@ export const triggerABTestSchema = z.object({
     .string()
     .trim()
     .max(200)
-    .refine((cmd) => SAFE_COMMAND_REGEX.test(cmd), {
+    .refine((cmd) => cmd === '' || SAFE_COMMAND_REGEX.test(cmd), {
       message: 'startCommand contains disallowed shell characters',
     })
     .optional(),
+  testPath: z
+    .string()
+    .trim()
+    .max(200)
+    .refine((p) => p === '' || SAFE_TEST_PATH_REGEX.test(p), {
+      message: 'testPath must start with / and contain only safe URL path characters',
+    })
+    .optional(),
+  port: z.number().int().min(1).max(65535).optional(),
+  gateMode: z.enum(['regression-guard', 'strict-speedup']).optional(),
 });
 
 export const pingMonitorSchema = z
@@ -130,8 +148,14 @@ export const pingMonitorSchema = z
 const metricSetSchema = z.object({
   requestsPerSecond: z.number().finite().min(0),
   latencyAverage: z.number().finite().min(0),
+  latency50th: z.number().finite().min(0).optional(),
+  latency95th: z.number().finite().min(0).optional(),
   latency99th: z.number().finite().min(0),
   successRate: z.number().finite().min(0).max(100),
+  errors: z.number().finite().min(0).optional(),
+  timeouts: z.number().finite().min(0).optional(),
+  non2xx: z.number().finite().min(0).optional(),
+  throughputBytesPerSec: z.number().finite().min(0).optional(),
 });
 
 export const abTestResultPayloadSchema = z.object({
@@ -139,10 +163,25 @@ export const abTestResultPayloadSchema = z.object({
     .string()
     .trim()
     .refine((url) => parseGitHubRepoUrl(url) !== null, 'Invalid GitHub repository URL'),
+  runId: z.string().trim().min(8).max(100).optional(),
   testData: z.object({
     testedAt: z.union([z.string().datetime(), z.coerce.date()]).optional(),
+    status: z.enum(['queued', 'running', 'completed', 'failed']).optional(),
     baselineBranch: z.string().trim().min(1).max(200),
     candidateBranch: z.string().trim().min(1).max(200),
+    detectedStack: z.string().trim().max(100).optional(),
+    gateMode: z.enum(['regression-guard', 'strict-speedup']).optional(),
+    testPath: z.string().trim().max(200).optional(),
+    failureReason: z.string().trim().max(500).optional(),
+    workflowRunUrl: z
+      .string()
+      .trim()
+      .max(300)
+      .refine(
+        (u) => !u || /^https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/actions\/runs\/\d+$/i.test(u),
+        'Invalid GitHub Actions run URL'
+      )
+      .optional(),
     baselineMetrics: metricSetSchema,
     candidateMetrics: metricSetSchema,
     passed: z.boolean(),
