@@ -303,32 +303,32 @@ export default function SurgePredictionModal({
   if (!isOpen || !monitor) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-xs" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="monitor-detail-modal-title"
-        className="relative bg-white text-gray-900 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
+        className="relative bg-white text-gray-900 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden"
       >
-        <div className="flex items-center justify-between p-6 border-b border-gray-100 shrink-0">
-          <div className="min-w-0 pr-4">
-            <h2 id="monitor-detail-modal-title" className="text-2xl font-orbitron font-bold text-black truncate">
+        <div className="flex items-center justify-between gap-2 p-4 sm:p-6 border-b border-gray-100 shrink-0">
+          <div className="min-w-0 flex-1">
+            <h2 id="monitor-detail-modal-title" className="text-lg sm:text-2xl font-orbitron font-bold text-black truncate">
               {monitor.name || "Monitor Telemetry"}
             </h2>
-            <p className="text-sm text-gray-500 font-mono mt-1 truncate">{monitor.url}</p>
+            <p className="text-xs sm:text-sm text-gray-500 font-mono mt-1 truncate">{monitor.url}</p>
           </div>
           <button
             type="button"
             aria-label="Close monitor dialog"
             onClick={onClose}
-            className="p-2 text-gray-400 hover:text-black hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+            className="p-2 min-w-10 min-h-10 flex items-center justify-center text-gray-400 hover:text-black hover:bg-gray-100 rounded-lg transition-colors cursor-pointer shrink-0"
           >
-            <X size={24} />
+            <X size={22} />
           </button>
         </div>
 
-        <div role="tablist" aria-label="Monitor views" className="flex border-b border-gray-100 shrink-0">
+        <div role="tablist" aria-label="Monitor views" className="flex flex-wrap border-b border-gray-100 shrink-0">
           {[
             { id: "telemetry", label: "Live Telemetry", icon: Activity },
             { id: "config", label: "Alerts & Diagnostics", icon: Shield },
@@ -339,29 +339,29 @@ export default function SurgePredictionModal({
               role="tab"
               aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id as "telemetry" | "config")}
-              className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium transition-colors cursor-pointer ${
+              className={`flex-1 min-w-[130px] flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
                 activeTab === tab.id
                   ? "text-black border-b-2 border-black"
                   : "text-gray-500 hover:text-gray-700 hover:bg-gray-50"
               }`}
             >
-              <tab.icon size={16} />
-              {tab.label}
+              <tab.icon size={15} className="shrink-0" />
+              <span>{tab.label}</span>
             </button>
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-contain p-6">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
           {error && (
             <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-lg border border-red-200 text-sm flex items-center gap-2">
               <AlertTriangle size={16} className="shrink-0" />
-              <span>{error}</span>
+              <span className="break-words min-w-0">{error}</span>
             </div>
           )}
           {success && (
             <div className="mb-4 p-3 bg-green-50 text-green-600 rounded-lg border border-green-200 text-sm flex items-center gap-2">
               <CheckCircle size={16} className="shrink-0" />
-              <span>{success}</span>
+              <span className="break-words min-w-0">{success}</span>
             </div>
           )}
 
@@ -399,34 +399,34 @@ export default function SurgePredictionModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 sm:p-3 min-w-0">
                   <p className="text-[10px] font-mono uppercase text-gray-500">Latest Latency</p>
-                  <p className="text-xl font-orbitron font-bold text-gray-900 mt-1">
+                  <p className="text-lg sm:text-xl font-orbitron font-bold text-gray-900 mt-1 truncate">
                     {liveTelemetry?.summary?.latest
                       ? `${liveTelemetry.summary.latest.latencyMs}ms`
                       : "--"}
                   </p>
                 </div>
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 sm:p-3 min-w-0">
                   <p className="text-[10px] font-mono uppercase text-gray-500">Avg Server TTFB</p>
-                  <p className="text-xl font-orbitron font-bold text-blue-700 mt-1">
+                  <p className="text-lg sm:text-xl font-orbitron font-bold text-blue-700 mt-1 truncate">
                     {liveTelemetry?.summary?.avgTtfbMs
                       ? `${liveTelemetry.summary.avgTtfbMs}ms`
                       : "--"}
                   </p>
                 </div>
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 sm:p-3 min-w-0">
                   <p className="text-[10px] font-mono uppercase text-gray-500">P95 Latency</p>
-                  <p className="text-xl font-orbitron font-bold text-orange-600 mt-1">
+                  <p className="text-lg sm:text-xl font-orbitron font-bold text-orange-600 mt-1 truncate">
                     {liveTelemetry?.summary?.p95Ms ? `${liveTelemetry.summary.p95Ms}ms` : "--"}
                   </p>
                 </div>
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
-                  <p className="text-[10px] font-mono uppercase text-gray-500">
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 sm:p-3 min-w-0">
+                  <p className="text-[10px] font-mono uppercase text-gray-500 truncate">
                     Uptime ({liveTelemetry?.summary?.sampleCount ?? 0} checks)
                   </p>
-                  <p className="text-xl font-orbitron font-bold text-emerald-600 mt-1">
+                  <p className="text-lg sm:text-xl font-orbitron font-bold text-emerald-600 mt-1 truncate">
                     {liveTelemetry?.summary
                       ? `${liveTelemetry.summary.uptimePercent}%`
                       : "--"}
@@ -450,13 +450,13 @@ export default function SurgePredictionModal({
                 </div>
               ) : (
                 <>
-                  <div className="bg-gray-50 rounded-xl p-5 border border-gray-200 space-y-4">
+                  <div className="bg-gray-50 rounded-xl p-4 sm:p-5 border border-gray-200 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-orbitron font-bold text-base text-black flex items-center gap-2">
-                        <Bell size={18} />
-                        Alert Rules &amp; Check Interval
+                      <h3 className="font-orbitron font-bold text-sm sm:text-base text-black flex items-center gap-2">
+                        <Bell size={18} className="shrink-0" />
+                        <span>Alert Rules &amp; Check Interval</span>
                       </h3>
-                      <div className="flex items-center gap-2 text-[10px] font-mono">
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
                         <span
                           className={`px-2 py-0.5 rounded border ${
                             integrations.blackboxConfigured
@@ -660,7 +660,7 @@ export default function SurgePredictionModal({
 
                     {report ? (
                       <div className="space-y-3">
-                        <div className="flex items-center justify-between px-4 py-3 rounded-lg bg-gray-50 border border-gray-200 text-xs font-mono">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-3 rounded-lg bg-gray-50 border border-gray-200 text-xs font-mono">
                           <span>
                             Audit Score: <strong className="text-sm">{report.score}/100</strong>
                           </span>
@@ -678,12 +678,12 @@ export default function SurgePredictionModal({
                           {report.checks.map((c, idx) => (
                             <div
                               key={idx}
-                              className={`p-3 rounded-lg border text-xs ${SEVERITY_COLORS[c.severity]}`}
+                              className={`p-3 rounded-lg border text-xs min-w-0 ${SEVERITY_COLORS[c.severity]}`}
                             >
-                              <div className="flex items-center justify-between gap-2 font-semibold mb-1">
-                                <span>{c.name}</span>
+                              <div className="flex flex-wrap items-center justify-between gap-2 font-semibold mb-1">
+                                <span className="break-words min-w-0">{c.name}</span>
                                 <span
-                                  className={`px-1.5 py-0.5 text-[10px] font-mono rounded ${
+                                  className={`px-1.5 py-0.5 text-[10px] font-mono rounded shrink-0 ${
                                     c.passed
                                       ? "bg-emerald-100 text-emerald-700"
                                       : "bg-red-100 text-red-700"
@@ -692,7 +692,7 @@ export default function SurgePredictionModal({
                                   {c.passed ? "OK" : "ISSUE"}
                                 </span>
                               </div>
-                              <p className="opacity-90 leading-snug">{c.message}</p>
+                              <p className="opacity-90 leading-snug break-words">{c.message}</p>
                             </div>
                           ))}
                         </div>

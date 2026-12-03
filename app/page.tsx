@@ -145,11 +145,11 @@ export default function Home() {
   };
 
   return (
-    <div className="relative w-full min-h-screen bg-white text-black flex pl-12 sm:pl-16 md:pl-16 lg:pl-18">
-      <main className="relative z-10 w-full flex flex-col items-center overflow-x-hidden p-6 md:p-12 lg:p-20">
+    <div className="relative w-full min-h-dvh bg-white text-black flex pl-12 sm:pl-16 md:pl-16 lg:pl-18">
+      <main className="relative z-10 w-full min-w-0 flex flex-col items-center px-3 py-6 sm:p-8 md:p-12 lg:p-20">
         <h1
           aria-label={text}
-          className="mt-10 md:mt-14 text-2xl sm:text-4xl md:text-6xl lg:text-7xl text-black font-orbitron font-semibold md:font-extrabold text-center leading-tight"
+          className="mt-4 sm:mt-8 md:mt-14 text-[clamp(1.35rem,5.2vw,4.5rem)] text-black font-orbitron font-semibold md:font-extrabold text-center leading-tight max-w-full"
         >
           <span aria-hidden="true">
             {text.split(" ").map((word, wordIndex) => (
@@ -187,7 +187,7 @@ export default function Home() {
             className="animate-hero-fade mt-8 flex flex-col sm:flex-row items-center gap-4 w-full sm:w-auto text-black"
             style={{ animationDelay: "0.48s" }}
           >
-            <h3>
+            <h3 className="text-center break-words max-w-full">
               Welcome back, <b>{session.user?.name}</b>
             </h3>
             <Link
@@ -233,9 +233,9 @@ export default function Home() {
         <section
           id="architecture"
           ref={architectureRef}
-          className="w-full max-w-7xl mx-auto mb-20"
+          className="w-full max-w-7xl mx-auto mb-12 sm:mb-20"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full p-4 sm:p-8 bg-zinc-100/90 mt-10 border border-zinc-200/80">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 w-full p-3 sm:p-6 md:p-8 bg-zinc-100/90 mt-8 sm:mt-10 border border-zinc-200/80">
             {cardsData.map((card, index) => (
               <Link
                 key={card.title}
@@ -247,7 +247,7 @@ export default function Home() {
                 }}
                 data-arch-card
                 onPointerMove={handleCardPointerMove}
-                className="arch-card-entrance group relative flex flex-col justify-between overflow-hidden border border-zinc-800 bg-zinc-950 p-6 md:p-8 hover:bg-zinc-900 hover:-translate-y-1 hover:shadow-[6px_6px_0px_0px_rgba(24,24,27,0.22)] focus-visible:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black transition-[transform,background-color,box-shadow] duration-300 ease-out min-h-80"
+                className="arch-card-entrance group relative flex flex-col justify-between overflow-hidden border border-zinc-800 bg-zinc-950 p-5 sm:p-6 md:p-8 hover:bg-zinc-900 hover:-translate-y-1 hover:shadow-[6px_6px_0px_0px_rgba(24,24,27,0.22)] focus-visible:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black transition-[transform,background-color,box-shadow] duration-300 ease-out min-h-64 sm:min-h-80 min-w-0"
               >
                 <div
                   aria-hidden="true"
@@ -280,8 +280,8 @@ export default function Home() {
                   {card.icon}
                 </div>
 
-                <div className="relative mt-auto">
-                  <h2 className="text-xl sm:text-2xl text-zinc-100 font-orbitron font-bold tracking-wider uppercase mb-3">
+                <div className="relative mt-auto min-w-0">
+                  <h2 className="text-lg sm:text-xl md:text-2xl text-zinc-100 font-orbitron font-bold tracking-wider uppercase mb-2 sm:mb-3 break-words">
                     {card.title}
                   </h2>
                   <p className="text-sm text-zinc-400 font-sans leading-relaxed group-hover:text-zinc-300 transition-colors duration-200">
@@ -309,32 +309,32 @@ export default function Home() {
               <span>Telemetry Protocol // Online</span>
             </span>
           </div>
-          <div className="flex gap-6 font-mono text-xs text-zinc-500 uppercase tracking-wider">
+          <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 font-mono text-xs text-zinc-500 uppercase tracking-wider">
             {session?.user?.username && (
               <a
                 href={`https://github.com/${encodeURIComponent(session.user.username)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-black hover:-translate-y-0.5 transition-[color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+                className="py-1.5 hover:text-black hover:-translate-y-0.5 transition-[color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
               >
                 GitHub
               </a>
             )}
             <Link
               href="/console"
-              className="hover:text-black hover:-translate-y-0.5 transition-[color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+              className="py-1.5 hover:text-black hover:-translate-y-0.5 transition-[color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
             >
               Terminal
             </Link>
             <Link
               href="/monitors"
-              className="hover:text-black hover:-translate-y-0.5 transition-[color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+              className="py-1.5 hover:text-black hover:-translate-y-0.5 transition-[color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
             >
               Monitors
             </Link>
             <Link
               href="/pipelines"
-              className="hover:text-black hover:-translate-y-0.5 transition-[color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+              className="py-1.5 hover:text-black hover:-translate-y-0.5 transition-[color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
             >
               Pipelines
             </Link>

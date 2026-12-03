@@ -385,13 +385,13 @@ export default function GithubRepoModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="github-repo-modal-title"
-        className="relative bg-white border border-gray-200 p-6 rounded-xl w-full max-w-xl shadow-xl font-sans text-black flex flex-col max-h-[90vh] [transform:translateZ(0)]"
+        className="relative bg-white border border-gray-200 p-4 sm:p-6 rounded-xl w-full max-w-xl shadow-xl font-sans text-black flex flex-col max-h-[92dvh] [transform:translateZ(0)]"
       >
-        <div className="flex justify-between items-center mb-4 border-b border-gray-100 pb-4 shrink-0">
-          <div className="min-w-0 pr-4">
+        <div className="flex justify-between items-center gap-2 mb-3 sm:mb-4 border-b border-gray-100 pb-3 sm:pb-4 shrink-0">
+          <div className="min-w-0 flex-1">
             <h2
               id="github-repo-modal-title"
-              className="text-xl font-bold font-orbitron tracking-wide text-black truncate"
+              className="text-lg sm:text-xl font-bold font-orbitron tracking-wide text-black truncate"
             >
               {selectedRepoRef ? `Select Branches: ${selectedRepoRef.name}` : 'Select Repository'}
             </h2>
@@ -406,7 +406,7 @@ export default function GithubRepoModal({
             type="button"
             aria-label="Close repository dialog"
             onClick={onClose}
-            className="p-1.5 text-gray-400 hover:text-black hover:bg-gray-100 rounded-md transition-all cursor-pointer shrink-0"
+            className="p-2 min-w-9 min-h-9 flex items-center justify-center text-gray-400 hover:text-black hover:bg-gray-100 rounded-md transition-all cursor-pointer shrink-0"
           >
             <X size={20} />
           </button>
@@ -495,7 +495,7 @@ export default function GithubRepoModal({
               </div>
 
               {selectedBranches.length > 0 && (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 min-w-0">
                     <span className="block text-[10px] font-mono uppercase text-blue-600">
                       Branch A (Baseline)
@@ -516,7 +516,7 @@ export default function GithubRepoModal({
               )}
 
               {branchError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-mono text-red-700">
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-mono text-red-700 break-words">
                   {branchError}
                 </div>
               )}
@@ -532,7 +532,7 @@ export default function GithubRepoModal({
                 />
               )}
 
-              <div className="max-h-52 min-h-[120px] overflow-y-auto will-change-scroll space-y-2 pr-1 scrollbtn">
+              <div className="max-h-44 sm:max-h-52 min-h-[100px] overflow-y-auto will-change-scroll space-y-2 pr-1 scrollbtn">
                 {isLoadingBranches ? (
                   <div className="flex flex-col items-center justify-center py-10 text-gray-500">
                     <div className="w-8 h-8 border-4 border-black border-t-transparent rounded-full animate-spin mb-3" />
@@ -629,7 +629,7 @@ export default function GithubRepoModal({
                             setPlatform(opt.id);
                           }}
                           title={detected?.reason || opt.label}
-                          className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          className={`p-2 rounded-lg border text-left transition-colors cursor-pointer min-w-0 ${
                             isPicked
                               ? 'border-black bg-zinc-900 text-white shadow-sm'
                               : detected
@@ -637,8 +637,8 @@ export default function GithubRepoModal({
                                 : 'border-gray-200 bg-gray-50/70 hover:border-gray-300 text-gray-600'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[11px] font-mono font-bold truncate">
+                          <div className="flex items-center justify-between gap-1 min-w-0">
+                            <span className="text-[11px] font-mono font-bold truncate min-w-0">
                               {opt.label}
                             </span>
                             {isRec && (
@@ -669,15 +669,15 @@ export default function GithubRepoModal({
                 </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-mono uppercase text-gray-500">Gate:</span>
+                <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
+                  <span className="text-[11px] font-mono uppercase text-gray-500 shrink-0">Gate:</span>
                   <select
                     aria-label="A/B Gate Mode"
                     value={gateMode}
                     onChange={(e) =>
                       setGateMode(e.target.value as 'regression-guard' | 'strict-speedup')
                     }
-                    className="px-2 py-1 text-xs font-mono border border-gray-200 rounded bg-white text-black outline-none"
+                    className="min-w-0 flex-1 sm:flex-initial max-w-full px-2 py-1 text-xs font-mono border border-gray-200 rounded bg-white text-black outline-none"
                   >
                     <option value="regression-guard">Regression Guard (Recommended)</option>
                     <option value="strict-speedup">Strict Speedup (+1% RPS)</option>
@@ -686,7 +686,7 @@ export default function GithubRepoModal({
                 <button
                   type="button"
                   onClick={() => setShowAdvanced((s) => !s)}
-                  className="text-xs font-mono text-gray-600 hover:text-black flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-mono text-gray-600 hover:text-black flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <Sliders size={12} />
                   {showAdvanced ? 'Hide' : 'Stack'} Overrides
@@ -694,8 +694,8 @@ export default function GithubRepoModal({
               </div>
 
               {showAdvanced && (
-                <div className="grid grid-cols-2 gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-mono">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-mono">
+                  <div className="min-w-0">
                     <label className="block text-[10px] text-gray-500 uppercase mb-0.5">
                       Health / Test Path
                     </label>
@@ -704,10 +704,10 @@ export default function GithubRepoModal({
                       value={testPath}
                       onChange={(e) => setTestPath(e.target.value)}
                       placeholder="auto (/health, /)"
-                      className="w-full px-2 py-1 border border-gray-200 rounded bg-white text-black"
+                      className="w-full px-2 py-1.5 border border-gray-200 rounded bg-white text-black"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-[10px] text-gray-500 uppercase mb-0.5">
                       App Port (optional)
                     </label>
@@ -716,10 +716,10 @@ export default function GithubRepoModal({
                       value={portInput}
                       onChange={(e) => setPortInput(e.target.value)}
                       placeholder="auto-detected"
-                      className="w-full px-2 py-1 border border-gray-200 rounded bg-white text-black"
+                      className="w-full px-2 py-1.5 border border-gray-200 rounded bg-white text-black"
                     />
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2 min-w-0">
                     <label className="block text-[10px] text-gray-500 uppercase mb-0.5">
                       Custom Build Command (blank = auto Dockerfile/Node/Python/Go/Rust/Java)
                     </label>
@@ -728,10 +728,10 @@ export default function GithubRepoModal({
                       value={buildCommand}
                       onChange={(e) => setBuildCommand(e.target.value)}
                       placeholder="auto-detect from repository"
-                      className="w-full px-2 py-1 border border-gray-200 rounded bg-white text-black"
+                      className="w-full px-2 py-1.5 border border-gray-200 rounded bg-white text-black"
                     />
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2 min-w-0">
                     <label className="block text-[10px] text-gray-500 uppercase mb-0.5">
                       Custom Start Command (blank = auto-detect)
                     </label>
@@ -740,13 +740,13 @@ export default function GithubRepoModal({
                       value={startCommand}
                       onChange={(e) => setStartCommand(e.target.value)}
                       placeholder="auto-detect from repository"
-                      className="w-full px-2 py-1 border border-gray-200 rounded bg-white text-black"
+                      className="w-full px-2 py-1.5 border border-gray-200 rounded bg-white text-black"
                     />
                   </div>
-                  <div className="col-span-2 pt-2 border-t border-gray-200 space-y-2">
-                    <div className="flex items-center justify-between">
+                  <div className="sm:col-span-2 pt-2 border-t border-gray-200 space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1 text-[10px] text-gray-700 uppercase font-bold">
-                        <Shield size={11} /> Ephemeral Runtime Env / Tokens (Auto-Expiring)
+                        <Shield size={11} className="shrink-0" /> Ephemeral Runtime Env / Tokens (Auto-Expiring)
                       </span>
                       <button
                         type="button"
@@ -755,7 +755,7 @@ export default function GithubRepoModal({
                             prev.length < 25 ? [...prev, { key: '', value: '' }] : prev
                           )
                         }
-                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] bg-black text-white rounded cursor-pointer hover:bg-zinc-800"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] bg-black text-white rounded cursor-pointer hover:bg-zinc-800 shrink-0"
                       >
                         <Plus size={10} /> Add Env
                       </button>
@@ -765,7 +765,7 @@ export default function GithubRepoModal({
                       and auto-wiped immediately after benchmark completion. Never saved to DB.
                     </p>
                     {runtimeEnv.map((row, idx) => (
-                      <div key={idx} className="flex items-center gap-1.5">
+                      <div key={idx} className="flex flex-col sm:flex-row sm:items-center gap-1.5">
                         <input
                           type="text"
                           value={row.key}
@@ -775,29 +775,31 @@ export default function GithubRepoModal({
                             )
                           }
                           placeholder="KEY (e.g. API_SECRET)"
-                          className="w-2/5 px-2 py-1 border border-gray-200 rounded bg-white text-black text-[11px]"
+                          className="w-full sm:w-2/5 min-w-0 px-2 py-1.5 border border-gray-200 rounded bg-white text-black text-[11px]"
                         />
-                        <input
-                          type="password"
-                          value={row.value}
-                          onChange={(e) =>
-                            setRuntimeEnv((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
-                            )
-                          }
-                          placeholder="Masked value"
-                          className="flex-1 px-2 py-1 border border-gray-200 rounded bg-white text-black text-[11px]"
-                        />
-                        <button
-                          type="button"
-                          aria-label="Remove environment variable"
-                          onClick={() =>
-                            setRuntimeEnv((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="p-1 text-gray-400 hover:text-red-600 cursor-pointer"
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                          <input
+                            type="password"
+                            value={row.value}
+                            onChange={(e) =>
+                              setRuntimeEnv((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
+                              )
+                            }
+                            placeholder="Masked value"
+                            className="flex-1 min-w-0 px-2 py-1.5 border border-gray-200 rounded bg-white text-black text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Remove environment variable"
+                            onClick={() =>
+                              setRuntimeEnv((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="p-1.5 text-gray-400 hover:text-red-600 cursor-pointer shrink-0"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -873,9 +875,9 @@ export default function GithubRepoModal({
                     type="button"
                     key={repo.id}
                     onClick={() => handleRepoSelect(repo)}
-                    className="w-full p-4 border border-gray-200 rounded-lg hover:border-gray-300 hover:bg-gray-50 transition-colors text-left flex items-center justify-between cursor-pointer [content-visibility:auto] [contain-intrinsic-size:74px]"
+                    className="w-full p-3 sm:p-4 border border-gray-200 rounded-lg hover:border-gray-300 hover:bg-gray-50 transition-colors text-left flex items-center justify-between gap-2 cursor-pointer [content-visibility:auto] [contain-intrinsic-size:74px]"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div className="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center shrink-0">
                         {repo.private ? (
                           <Lock className="w-5 h-5 text-gray-500" />

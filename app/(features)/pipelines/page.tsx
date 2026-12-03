@@ -46,20 +46,20 @@ export default function PipelinesPage() {
 
   if (status === "loading") {
     return (
-      <div className="min-h-screen w-full bg-white text-zinc-900 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
+      <div className="min-h-dvh w-full bg-white text-zinc-900 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
         <GlobalLoader />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen w-full bg-gray-50 text-gray-900 pl-12 sm:pl-16 md:pl-16 lg:pl-18">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-          <div>
-            <h1 className="text-3xl font-bold font-orbitron tracking-tight text-gray-900 flex items-center gap-3">
-              <Bot className="w-7 h-7" />
-              A/B Test Pipelines
+    <div className="min-h-dvh w-full bg-gray-50 text-gray-900 pl-12 sm:pl-16 md:pl-16 lg:pl-18">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 sm:mb-8">
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold font-orbitron tracking-tight text-gray-900 flex items-center gap-2.5 sm:gap-3">
+              <Bot className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
+              <span>A/B Test Pipelines</span>
             </h1>
             <p className="mt-1 text-sm text-gray-500">
               Your sandboxed multi-stack A/B performance runs (strictly scoped to your account)
@@ -77,14 +77,14 @@ export default function PipelinesPage() {
         </div>
 
         <details className="mb-8 rounded-xl border border-gray-200 bg-white shadow-sm group">
-          <summary className="px-5 py-3.5 cursor-pointer select-none flex items-center justify-between text-xs font-mono uppercase tracking-wider text-gray-800 hover:bg-gray-50 rounded-xl">
+          <summary className="px-4 sm:px-5 py-3.5 cursor-pointer select-none flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4 text-xs font-mono uppercase tracking-wider text-gray-800 hover:bg-gray-50 rounded-xl">
             <span>GitHub PR Automation &amp; .driftseek.yml Setup Guide</span>
             <span className="text-[11px] text-gray-500 normal-case font-sans">
               Web, Mobile, Desktop &amp; PR Benchmark Gate (Vitals, RAM, Artifact Size, Boot, P99)
             </span>
           </summary>
-          <div className="px-5 pb-5 pt-3 border-t border-gray-100 grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-gray-600">
-            <div>
+          <div className="px-4 sm:px-5 pb-5 pt-3 border-t border-gray-100 grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-gray-600">
+            <div className="min-w-0">
               <p className="font-semibold text-gray-900 mb-1.5">1. Multi-Platform .driftseek.yml Config</p>
               <p className="mb-2">
                 Supports <code className="px-1 py-0.5 bg-gray-100 rounded">web-backend</code>,{" "}
@@ -99,7 +99,7 @@ max_memory_delta_percent: 35
 max_artifact_delta_percent: 15
 max_lcp_delta_percent: 25`}</pre>
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="font-semibold text-gray-900 mb-1.5">2. Automated Pull Request Gate (.github/workflows/ab-pr-gate.yml)</p>
               <p className="mb-2">
                 Every same-repo Pull Request runs two isolated jobs: an untrusted secret-free benchmark sandbox (<code className="px-1 py-0.5 bg-gray-100 rounded">permissions: {}</code>) measuring HTTP load + Browser Web Vitals or Mobile/Desktop build &amp; artifact size, Peak RAM, CPU, and Cold Boot, then posts a Markdown comparison table directly on the PR.
@@ -112,7 +112,7 @@ max_lcp_delta_percent: 25`}</pre>
         </details>
 
         {error && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 font-mono">
+          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 font-mono break-words">
             {error}
           </div>
         )}
@@ -143,11 +143,11 @@ max_lcp_delta_percent: 25`}</pre>
               return (
                 <div
                   key={`${item.githubUrl}-${item.metrics?.runId || item.testedAt}-${idx}`}
-                  className="bg-white border border-gray-200 rounded-xl p-5 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow"
+                  className="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow min-w-0"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-start justify-between gap-2 mb-3">
-                      <p className="text-xs font-mono text-gray-500 truncate">
+                      <p className="text-xs font-mono text-gray-500 truncate min-w-0 flex-1">
                         {item.githubUrl.replace("https://github.com/", "")}
                       </p>
                       <span
@@ -191,20 +191,20 @@ max_lcp_delta_percent: 25`}</pre>
                       )}
                     </div>
                     {item.metrics?.failureReason && (
-                      <p className="text-[11px] font-mono text-red-600 line-clamp-2 mb-2">
+                      <p className="text-[11px] font-mono text-red-600 line-clamp-2 mb-2 break-words">
                         {item.metrics.failureReason}
                       </p>
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between pt-3 border-t border-gray-100">
-                    <span className="text-[11px] font-mono text-gray-400">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-100">
+                    <span className="text-[11px] font-mono text-gray-400 break-words">
                       {item.testedAt ? new Date(item.testedAt).toLocaleString() : ""}
                     </span>
                     <button
                       type="button"
                       onClick={() => setSelectedResult(item)}
-                      className="px-3 py-1.5 text-xs font-mono bg-black text-white rounded hover:bg-zinc-800 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 min-h-9 text-xs font-mono bg-black text-white rounded hover:bg-zinc-800 transition-colors cursor-pointer"
                     >
                       Inspect
                     </button>

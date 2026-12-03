@@ -31,20 +31,22 @@ const Navbar = () => {
   return (
     <nav
       aria-label="Primary"
-      className="fixed left-0 z-40 bg-zinc-950 w-12 sm:w-16 md:w-16 lg:w-18 h-screen py-6 flex flex-col items-center border-r border-zinc-800"
+      className={`fixed left-0 top-0 ${
+        isModalOpen ? 'z-[70]' : 'z-40'
+      } bg-zinc-950 w-12 sm:w-16 md:w-16 lg:w-18 h-dvh py-3 sm:py-6 flex flex-col items-center border-r border-zinc-800`}
     >
       <Link
         href="/"
         aria-label="DriftSeeker Home"
-        className="cursor-pointer hover:scale-110 transition-transform mb-6"
+        className="cursor-pointer hover:scale-110 transition-transform mb-3 sm:mb-6 shrink-0"
       >
-        <Workflow className="w-8 h-8 text-white" />
+        <Workflow className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
       </Link>
 
-      <div className="w-full border-t border-zinc-800 pt-8 flex flex-col items-center h-full justify-between">
+      <div className="w-full border-t border-zinc-800 pt-3 sm:pt-8 flex flex-col items-center flex-1 min-h-0 justify-between">
         {session ? (
           <>
-            <div className="flex flex-col gap-8 w-full items-center">
+            <div className="flex flex-col gap-2 sm:gap-6 md:gap-8 [@media(max-height:520px)]:gap-0.5 w-full items-center">
               {navItems.map((item) => {
                 const isActive = pathname === item.url || pathname?.startsWith(`${item.url}/`);
                 return (
@@ -53,13 +55,13 @@ const Navbar = () => {
                     href={item.url}
                     aria-label={item.label}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`group relative flex items-center justify-center w-full transition-colors duration-200 focus:outline-none ${
+                    className={`group relative flex items-center justify-center w-full min-h-9 sm:min-h-10 py-1 [@media(max-height:520px)]:min-h-8 transition-colors duration-200 focus:outline-none ${
                       isActive ? 'text-white' : 'text-zinc-500 hover:text-white focus-visible:text-white'
                     }`}
                   >
                     {item.icon}
 
-                    <span className="absolute left-14 sm:left-18 lg:left-20 hidden group-hover:block group-focus-visible:block bg-zinc-900 border border-zinc-700 px-3 py-1 text-[10px] font-mono text-white tracking-widest whitespace-nowrap z-50">
+                    <span className="absolute left-14 sm:left-18 lg:left-20 hidden [@media(hover:hover)]:group-hover:block [@media(hover:hover)]:group-focus-visible:block bg-zinc-900 border border-zinc-700 px-3 py-1 text-[10px] font-mono text-white tracking-widest whitespace-nowrap z-50 pointer-events-none">
                       {item.label}
                     </span>
 
@@ -73,12 +75,12 @@ const Navbar = () => {
               })}
             </div>
 
-            <div className="pb-4 relative">
+            <div className="pb-2 sm:pb-4 relative shrink-0">
               <button
                 type="button"
                 aria-label="User menu"
                 aria-expanded={isModalOpen}
-                className={`flex items-center justify-center cursor-pointer transition-all p-1 border-2 ${
+                className={`flex items-center justify-center cursor-pointer transition-all p-1 min-w-10 min-h-10 border-2 ${
                   isModalOpen ? 'border-white' : 'border-transparent'
                 }`}
                 onClick={() => setIsModalOpen(!isModalOpen)}
@@ -106,7 +108,7 @@ const Navbar = () => {
                     role="dialog"
                     aria-modal="true"
                     aria-label="Account menu"
-                    className="fixed bottom-6 left-14 sm:left-20 z-50 w-64 max-w-[calc(100vw-4.5rem)] bg-zinc-950 border border-zinc-800 p-5"
+                    className="fixed bottom-3 sm:bottom-6 left-14 sm:left-20 z-50 w-64 max-w-[calc(100vw-4.25rem)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto bg-zinc-950 border border-zinc-800 p-4 sm:p-5"
                   >
                     <div className="mb-4 border-b border-zinc-800 pb-4">
                       <p className="font-orbitron text-[9px] text-zinc-500 uppercase tracking-widest mb-1">

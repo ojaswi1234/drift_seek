@@ -146,7 +146,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
 
   return (
     <div
-      className={`group relative w-full p-5 bg-white text-black border ${borderColor} shadow-sm hover:shadow-md hover:border-gray-300 transition-all duration-300 rounded-lg cursor-pointer`}
+      className={`group relative w-full min-w-0 p-4 sm:p-5 bg-white text-black border ${borderColor} shadow-sm hover:shadow-md hover:border-gray-300 transition-all duration-300 rounded-lg cursor-pointer`}
       onClick={handleCardClick}
     >
       <div className="flex justify-between items-start gap-2 mb-4">
@@ -185,24 +185,24 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
       </div>
 
       {isError && reason && (
-        <div className="mb-4 text-[10px] font-mono text-red-600 bg-red-50 p-2 rounded border border-red-100 uppercase tracking-widest">
+        <div className="mb-4 text-[10px] font-mono text-red-600 bg-red-50 p-2 rounded border border-red-100 uppercase tracking-widest break-words">
           {reason}
         </div>
       )}
 
       {cardError && (
-        <div className="mb-3 text-[10px] font-mono text-red-600 bg-red-50 p-2 rounded border border-red-100">
+        <div className="mb-3 text-[10px] font-mono text-red-600 bg-red-50 p-2 rounded border border-red-100 break-words">
           {cardError}
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-px bg-gray-100 border border-gray-100 overflow-hidden rounded-md my-4">
-        <div className="bg-white p-3 flex flex-col justify-center">
+        <div className="bg-white p-2.5 sm:p-3 flex flex-col justify-center min-w-0">
           <span className="text-[10px] text-gray-500 font-mono uppercase tracking-wider mb-1">
             Response
           </span>
           <span
-            className={`text-xl font-bold font-orbitron ${
+            className={`text-lg sm:text-xl font-bold font-orbitron truncate ${
               typeof latency === 'number' && latency > 500 ? 'text-orange-500' : 'text-black'
             }`}
           >
@@ -218,7 +218,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
             </span>
           ) : null}
         </div>
-        <div className="bg-white p-3 flex flex-col justify-center">
+        <div className="bg-white p-2.5 sm:p-3 flex flex-col justify-center min-w-0">
           <span className="text-[10px] text-gray-500 font-mono uppercase tracking-wider mb-1">
             Last Ping
           </span>
@@ -246,8 +246,8 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
         />
       </div>
 
-      <div className="flex items-center justify-between pt-2 border-t border-gray-100">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             disabled={isPinging}
@@ -255,7 +255,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
               e.stopPropagation();
               triggerPing();
             }}
-            className="p-2 text-gray-500 hover:text-black hover:bg-gray-100 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
+            className="p-2 min-w-9 min-h-9 flex items-center justify-center text-gray-500 hover:text-black hover:bg-gray-100 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
             title="Ping now"
             aria-label="Ping now"
           >
@@ -267,7 +267,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
               e.stopPropagation();
               onOpenSurgeModal?.({ id, name, url }, 'config');
             }}
-            className="p-2 text-gray-500 hover:text-black hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+            className="p-2 min-w-9 min-h-9 flex items-center justify-center text-gray-500 hover:text-black hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
             title="Alerts & Diagnostics"
             aria-label="Alerts & Diagnostics"
           >
@@ -280,7 +280,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
               e.stopPropagation();
               deleteTarget(id);
             }}
-            className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
+            className="p-2 min-w-9 min-h-9 flex items-center justify-center text-gray-500 hover:text-red-600 hover:bg-red-50 disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
             title="Delete monitor"
             aria-label="Delete monitor"
           >
@@ -294,7 +294,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
             e.stopPropagation();
             onOpenSurgeModal?.({ id, name, url }, 'config');
           }}
-          className="text-[10px] text-gray-500 hover:text-black font-mono uppercase tracking-wider cursor-pointer"
+          className="py-1.5 text-[10px] text-gray-500 hover:text-black font-mono uppercase tracking-wider cursor-pointer"
         >
           Alerts &amp; rules
         </button>

@@ -364,9 +364,9 @@ export default function SpecDriftVisualizer({
     >
       <div className="border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-[10px_10px_0px_0px_rgba(24,24,27,0.16)] overflow-hidden">
         {/* Top Interactive Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-zinc-800 bg-zinc-900/70">
-          <div className="flex items-center gap-3">
-            <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-3 sm:px-6 py-3 sm:py-3.5 border-b border-zinc-800 bg-zinc-900/70">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+            <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
               {!isPaused && (
                 <span
                   className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full opacity-75"
@@ -378,11 +378,11 @@ export default function SpecDriftVisualizer({
                 style={{ backgroundColor: ecgStroke }}
               />
             </span>
-            <span className="font-mono text-[11px] sm:text-xs uppercase tracking-[0.18em] text-zinc-300">
+            <span className="font-mono text-[10px] sm:text-xs uppercase tracking-[0.12em] sm:tracking-[0.18em] text-zinc-300">
               GitHub Config vs Live Container
             </span>
             <span
-              className={`hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 border font-mono text-[10px] uppercase tracking-wider ${
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 border font-mono text-[10px] uppercase tracking-wider ${
                 isDrift
                   ? "border-red-500/40 bg-red-500/15 text-red-300"
                   : isScanning
@@ -457,31 +457,31 @@ export default function SpecDriftVisualizer({
         </div>
 
         {/* Split Comparison Body */}
-        <div className="relative p-4 sm:p-6">
+        <div className="relative p-3 sm:p-6">
           {/* Column Titles */}
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_76px_1fr] gap-3 mb-3">
-            <div className="flex items-center justify-between border border-zinc-800 bg-zinc-900/50 px-3.5 py-2 font-mono text-[11px]">
-              <span className="inline-flex items-center gap-2 text-zinc-200 font-semibold">
-                <GitBranch size={13} className="text-emerald-400" aria-hidden="true" />
-                GitHub Dockerfile (Expected)
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_76px_minmax(0,1fr)] gap-2 sm:gap-3 mb-3">
+            <div className="flex items-center justify-between gap-2 min-w-0 border border-zinc-800 bg-zinc-900/50 px-3 py-2 font-mono text-[11px]">
+              <span className="inline-flex items-center gap-2 text-zinc-200 font-semibold min-w-0 truncate">
+                <GitBranch size={13} className="text-emerald-400 shrink-0" aria-hidden="true" />
+                <span className="truncate">GitHub Dockerfile (Expected)</span>
               </span>
-              <span className="text-zinc-500">main</span>
+              <span className="text-zinc-500 shrink-0">main</span>
             </div>
 
             <div className="hidden lg:flex items-center justify-center font-mono text-[10px] uppercase tracking-widest text-zinc-500">
               CHECK
             </div>
 
-            <div className="flex items-center justify-between border border-zinc-800 bg-zinc-900/50 px-3.5 py-2 font-mono text-[11px]">
-              <span className="inline-flex items-center gap-2 text-zinc-200 font-semibold">
+            <div className="flex items-center justify-between gap-2 min-w-0 border border-zinc-800 bg-zinc-900/50 px-3 py-2 font-mono text-[11px]">
+              <span className="inline-flex items-center gap-2 text-zinc-200 font-semibold min-w-0 truncate">
                 <Box
                   size={13}
-                  className={isDrift ? "text-red-400" : "text-emerald-400"}
+                  className={`${isDrift ? "text-red-400" : "text-emerald-400"} shrink-0`}
                   aria-hidden="true"
                 />
-                Running Container (Actual)
+                <span className="truncate">Running Container (Actual)</span>
               </span>
-              <span className={isDrift ? "text-red-300" : "text-emerald-400"}>
+              <span className={`${isDrift ? "text-red-300" : "text-emerald-400"} shrink-0`}>
                 {isDrift ? "MISMATCH" : isScanning ? "SCANNING" : "MATCHED"}
               </span>
             </div>
@@ -508,7 +508,7 @@ export default function SpecDriftVisualizer({
                   type="button"
                   onClick={() => setActiveRow(row.key)}
                   onMouseEnter={() => setActiveRow(row.key)}
-                  className={`w-full text-left grid grid-cols-1 lg:grid-cols-[1fr_76px_1fr] gap-2 lg:gap-3 items-center p-2.5 sm:px-3.5 sm:py-3 border transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                  className={`w-full text-left grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_76px_minmax(0,1fr)] gap-2 lg:gap-3 items-center p-2.5 sm:px-3.5 sm:py-3 border transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                     rowDrifted
                       ? "border-red-500/40 bg-red-950/20 hover:bg-red-950/30"
                       : isHighlighted
@@ -517,12 +517,12 @@ export default function SpecDriftVisualizer({
                   }`}
                 >
                   {/* Left: Desired GitHub Spec */}
-                  <div className="flex items-center justify-between gap-3 font-mono text-xs">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-[10px] text-zinc-600">{row.lineNum}</span>
+                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 font-mono text-[11px] sm:text-xs min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[10px] text-zinc-600 shrink-0">{row.lineNum}</span>
                       <span className="text-zinc-400 shrink-0">{row.specLabel}</span>
                     </div>
-                    <code className="text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 truncate">
+                    <code className="text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 break-all sm:break-normal max-w-full">
                       {row.specValue}
                     </code>
                   </div>
@@ -548,10 +548,10 @@ export default function SpecDriftVisualizer({
                   </div>
 
                   {/* Right: Live Docker Container Runtime */}
-                  <div className="flex items-center justify-between gap-3 font-mono text-xs">
+                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 font-mono text-[11px] sm:text-xs min-w-0">
                     <span className="text-zinc-500 shrink-0">running</span>
                     <code
-                      className={`px-2 py-0.5 border truncate ${
+                      className={`px-2 py-0.5 border break-all sm:break-normal max-w-full ${
                         rowDrifted
                           ? "text-red-200 bg-red-500/15 border-red-500/40"
                           : "text-zinc-200 bg-zinc-800/70 border-zinc-700"
@@ -567,7 +567,7 @@ export default function SpecDriftVisualizer({
         </div>
 
         {/* Live Telemetry ECG Strip & Selected Row Inspector */}
-        <div className="border-t border-zinc-800 bg-zinc-900/50 px-4 sm:px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="border-t border-zinc-800 bg-zinc-900/50 px-3 sm:px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5">
           {/* Active Line Inspection */}
           <div className="space-y-1 flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -584,15 +584,15 @@ export default function SpecDriftVisualizer({
           </div>
 
           {/* Inline Live SVG Heartbeat + CTA */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 shrink-0">
-            <div className="flex items-center gap-3 border border-zinc-800 bg-zinc-950 px-3 py-2">
-              <div className="flex flex-col">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 sm:gap-4 min-w-0 w-full lg:w-auto">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 border border-zinc-800 bg-zinc-950 px-3 py-2 min-w-0 flex-1 sm:flex-initial">
+              <div className="flex flex-col min-w-0">
                 <span className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-widest text-zinc-500">
                   <Activity size={10} style={{ color: ecgStroke }} aria-hidden="true" />
                   Live Health Ping
                 </span>
                 <span
-                  className="font-mono text-xs font-semibold"
+                  className="font-mono text-xs font-semibold whitespace-nowrap"
                   style={{ color: ecgStroke }}
                 >
                   {isDrift ? "612ms · SLOW" : isScanning ? "34ms · CHECK" : "24ms · HEALTHY"}
@@ -601,7 +601,7 @@ export default function SpecDriftVisualizer({
 
               <svg
                 viewBox={`0 0 ${ecgWidth} ${ecgHeight}`}
-                className="w-36 sm:w-44 h-8 overflow-visible"
+                className="w-28 sm:w-44 h-8 overflow-visible shrink-0"
                 aria-hidden="true"
               >
                 <line

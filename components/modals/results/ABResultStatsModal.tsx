@@ -378,30 +378,52 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-2.5 sm:p-4">
       <div className="absolute inset-0 bg-black/55" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="ab-stats-modal-title"
-        className="relative w-full max-w-7xl max-h-[92vh] overflow-hidden bg-white text-gray-900 border border-gray-200 rounded-2xl shadow-xl flex flex-col [transform:translateZ(0)]"
+        className="relative w-full max-w-7xl max-h-[92dvh] overflow-hidden bg-white text-gray-900 border border-gray-200 rounded-2xl shadow-xl flex flex-col [transform:translateZ(0)]"
       >
-        <div className="px-6 sm:px-8 py-6 border-b border-gray-200 flex items-start justify-between gap-4 shrink-0">
-          <div className="min-w-0">
-            <h2
-              id="ab-stats-modal-title"
-              className="text-2xl font-orbitron font-bold tracking-wide text-black truncate"
-            >
-              Results Stats Dashboard
-            </h2>
-            <p className="text-sm font-mono text-gray-500 mt-2 truncate">{normalized.repoName}</p>
-            <div className="flex flex-wrap items-center gap-2.5 mt-3 text-xs font-mono text-gray-600">
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-gray-200 bg-gray-50">
-                <GitBranch size={13} /> {normalized.baselineBranch}
+        <div className="px-4 sm:px-8 py-4 sm:py-5 border-b border-gray-200 flex items-start justify-between gap-3 shrink-0">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="ab-stats-modal-title"
+                className="text-lg sm:text-2xl font-orbitron font-bold tracking-wide text-black break-words"
+              >
+                Results Stats Dashboard
+              </h2>
+              <span
+                className={`sm:hidden inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded ${
+                  normalized.status === "queued"
+                    ? "bg-amber-100 text-amber-800"
+                    : normalized.passed
+                      ? "bg-emerald-100 text-emerald-700"
+                      : "bg-red-100 text-red-700"
+                }`}
+              >
+                {normalized.passed ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
+                {normalized.status === "queued"
+                  ? "Queued in Sandbox"
+                  : normalized.passed
+                    ? "Gate Passed"
+                    : normalized.status === "failed"
+                      ? "Run Failed"
+                      : "Performance Regression"}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm font-mono text-gray-500 mt-1.5 truncate">{normalized.repoName}</p>
+            <div className="flex flex-wrap items-center gap-2 mt-2.5 text-xs font-mono text-gray-600">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-gray-200 bg-gray-50 max-w-full min-w-0">
+                <GitBranch size={12} className="shrink-0" />
+                <span className="truncate">{normalized.baselineBranch}</span>
               </span>
               <span>vs</span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-gray-200 bg-gray-50">
-                <GitBranch size={13} /> {normalized.candidateBranch}
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-gray-200 bg-gray-50 max-w-full min-w-0">
+                <GitBranch size={12} className="shrink-0" />
+                <span className="truncate">{normalized.candidateBranch}</span>
               </span>
               {normalized.platform && (
                 <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 uppercase">
@@ -416,7 +438,7 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
               <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700">
                 {normalized.gateMode}
               </span>
-              <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700">
+              <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 max-w-full truncate">
                 {normalized.testPath}
               </span>
               <span className="text-gray-400">{normalized.testedAt}</span>
@@ -435,7 +457,7 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
 
           <div className="flex items-center gap-3 shrink-0">
             <span
-              className={`inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded ${
+              className={`hidden sm:inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded ${
                 normalized.status === "queued"
                   ? "bg-amber-100 text-amber-800"
                   : normalized.passed
@@ -455,7 +477,7 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-gray-400 hover:text-black hover:bg-gray-100 rounded-md transition-colors cursor-pointer"
+              className="p-2 min-w-10 min-h-10 flex items-center justify-center text-gray-400 hover:text-black hover:bg-gray-100 rounded-md transition-colors cursor-pointer"
               aria-label="Close stats modal"
             >
               <X size={20} />
@@ -463,9 +485,9 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
           </div>
         </div>
 
-        <div className="overflow-y-auto overscroll-contain will-change-scroll p-6 sm:p-8 space-y-8 scrollbtn">
+        <div className="overflow-y-auto overscroll-contain will-change-scroll p-4 sm:p-8 space-y-6 sm:space-y-8 scrollbtn">
           {normalized.failureReason && (
-            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs font-mono text-red-800">
+            <div className="p-3.5 sm:p-4 rounded-xl bg-red-50 border border-red-200 text-xs font-mono text-red-800 break-words">
               <strong>Gate / Sandbox Note:</strong> {normalized.failureReason}
             </div>
           )}
@@ -606,11 +628,11 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
           )}
 
           {isArtifactMode ? (
-            <section className="bg-gray-50 border border-gray-200 rounded-xl p-5">
-              <h3 className="font-bold text-gray-800 mb-4">
+            <section className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 sm:p-5 min-w-0">
+              <h3 className="font-bold text-gray-800 mb-3 sm:mb-4 text-sm sm:text-base">
                 Build, Artifact &amp; Resource Breakdown
               </h3>
-              <div className="h-[320px]">
+              <div className="relative h-[230px] sm:h-[320px] min-w-0">
                 <Bar
                   data={artifactChartData}
                   options={{
@@ -622,10 +644,10 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
               </div>
             </section>
           ) : (
-            <div className="grid lg:grid-cols-2 gap-6">
-              <section className="bg-gray-50 border border-gray-200 rounded-xl p-5">
-                <h3 className="font-bold text-gray-800 mb-4">Latency Breakdown (ms)</h3>
-                <div className="h-[320px]">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+              <section className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 sm:p-5 min-w-0">
+                <h3 className="font-bold text-gray-800 mb-3 sm:mb-4 text-sm sm:text-base">Latency Breakdown (ms)</h3>
+                <div className="relative h-[230px] sm:h-[320px] min-w-0">
                   <Bar
                     data={latencyBarData}
                     options={{
@@ -637,9 +659,9 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
                 </div>
               </section>
 
-              <section className="bg-gray-50 border border-gray-200 rounded-xl p-5">
-                <h3 className="font-bold text-gray-800 mb-4">Normalized Performance Profile</h3>
-                <div className="h-[320px]">
+              <section className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 sm:p-5 min-w-0">
+                <h3 className="font-bold text-gray-800 mb-3 sm:mb-4 text-sm sm:text-base">Normalized Performance Profile</h3>
+                <div className="relative h-[240px] sm:h-[320px] min-w-0">
                   <Radar
                     data={radarData}
                     options={{
@@ -649,7 +671,8 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
                         r: {
                           beginAtZero: true,
                           max: 100,
-                          ticks: { backdropColor: "transparent" },
+                          ticks: { backdropColor: "transparent", font: { size: 9 } },
+                          pointLabels: { font: { size: 10 } },
                         },
                       },
                       plugins: { legend: { position: "bottom" } },
@@ -660,14 +683,19 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
             </div>
           )}
 
-          <section className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
-            <table className="w-full text-sm text-gray-900">
-              <thead className="bg-gray-50 text-gray-700 uppercase tracking-wider text-xs">
+          <section
+            tabIndex={0}
+            role="region"
+            aria-label="Benchmark metrics comparison table"
+            className="bg-white border border-gray-200 rounded-xl overflow-x-auto focus:outline-2 focus:outline-black"
+          >
+            <table className="w-full text-xs sm:text-sm text-gray-900">
+              <thead className="bg-gray-50 text-gray-700 uppercase tracking-wider text-[11px] sm:text-xs">
                 <tr>
-                  <th scope="col" className="text-left px-4 py-3">Metric</th>
-                  <th scope="col" className="text-left px-4 py-3">{normalized.baselineBranch}</th>
-                  <th scope="col" className="text-left px-4 py-3">{normalized.candidateBranch}</th>
-                  <th scope="col" className="text-left px-4 py-3">Delta</th>
+                  <th scope="col" className="text-left px-3 sm:px-4 py-3 whitespace-nowrap">Metric</th>
+                  <th scope="col" className="text-left px-3 sm:px-4 py-3 whitespace-nowrap">{normalized.baselineBranch}</th>
+                  <th scope="col" className="text-left px-3 sm:px-4 py-3 whitespace-nowrap">{normalized.candidateBranch}</th>
+                  <th scope="col" className="text-left px-3 sm:px-4 py-3 whitespace-nowrap">Delta</th>
                 </tr>
               </thead>
               <tbody>
@@ -844,9 +872,9 @@ function DeltaStatCard({
   positive: boolean;
 }) {
   return (
-    <div className="bg-white border border-gray-200 rounded-lg p-4">
-      <p className="text-xs uppercase tracking-wider text-gray-500 font-mono">{label}</p>
-      <p className={`mt-2 text-2xl font-bold ${positive ? "text-emerald-600" : "text-red-600"}`}>
+    <div className="bg-white border border-gray-200 rounded-lg p-3 sm:p-4 min-w-0">
+      <p className="text-[11px] sm:text-xs uppercase tracking-wider text-gray-500 font-mono break-words">{label}</p>
+      <p className={`mt-1.5 sm:mt-2 text-lg sm:text-2xl font-bold break-words ${positive ? "text-emerald-600" : "text-red-600"}`}>
         {value}
       </p>
     </div>
@@ -871,14 +899,14 @@ function MetricRow({
 
   return (
     <tr className="border-t border-gray-100">
-      <td className="px-4 py-3 text-gray-700">{label}</td>
-      <td className="px-4 py-3 font-mono text-gray-900">
+      <td className="px-3 sm:px-4 py-3 text-gray-700 whitespace-nowrap">{label}</td>
+      <td className="px-3 sm:px-4 py-3 font-mono text-gray-900 whitespace-nowrap">
         {toFixedSafe(baseline)} {unit}
       </td>
-      <td className="px-4 py-3 font-mono text-gray-900">
+      <td className="px-3 sm:px-4 py-3 font-mono text-gray-900 whitespace-nowrap">
         {toFixedSafe(candidate)} {unit}
       </td>
-      <td className={`px-4 py-3 font-mono font-bold ${isGood ? "text-emerald-600" : "text-red-600"}`}>
+      <td className={`px-3 sm:px-4 py-3 font-mono font-bold whitespace-nowrap ${isGood ? "text-emerald-600" : "text-red-600"}`}>
         {toFixedSafe(delta)}%
       </td>
     </tr>

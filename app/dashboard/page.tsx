@@ -131,21 +131,21 @@ function Page() {
 
   if (status === "loading") {
     return (
-      <div className="min-h-screen w-full bg-white text-zinc-900 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
+      <div className="min-h-dvh w-full bg-white text-zinc-900 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
         <GlobalLoader />
       </div>
     );
   }
 
   return (
-    <div className="w-full min-h-screen bg-white text-black py-10 pl-16 sm:pl-20 md:pl-24 pr-6 md:pr-12 lg:pr-24 overflow-y-auto scrollbtn">
-      <div className="max-w-6xl mx-auto">
-        <div className="w-full border border-zinc-800 bg-zinc-950 p-6 md:p-10 shadow-2xl transition-all">
+    <div className="w-full min-h-dvh bg-white text-black pl-12 sm:pl-16 lg:pl-18 overflow-y-auto scrollbtn">
+      <div className="max-w-6xl mx-auto px-3 py-6 sm:px-6 md:px-10 md:py-10">
+        <div className="w-full border border-zinc-800 bg-zinc-950 p-4 sm:p-6 md:p-10 shadow-2xl transition-all">
           <form
             onSubmit={handleSubmit}
             className="w-full flex flex-col sm:flex-row sm:items-center gap-3 border-b border-zinc-800 pb-2 group focus-within:border-white transition-colors"
           >
-            <div className="flex items-center flex-1">
+            <div className="flex items-center flex-1 min-w-0">
               <Search
                 className="text-zinc-500 group-focus-within:text-white transition-colors shrink-0"
                 size={20}
@@ -159,7 +159,7 @@ function Page() {
                 placeholder="Enter target URL (e.g. https://example.com)"
                 value={urlInput}
                 onChange={handleInputChange}
-                className="outline-none w-full h-12 bg-transparent text-zinc-100 px-4 font-mono text-sm tracking-wide placeholder:text-zinc-600"
+                className="outline-none w-full min-w-0 h-12 bg-transparent text-zinc-100 px-3 sm:px-4 font-mono text-base sm:text-sm tracking-wide placeholder:text-zinc-600"
               />
             </div>
             <button
@@ -182,14 +182,14 @@ function Page() {
             ) : isstatus !== null ? (
               typeof isstatus === "object" ? (
                 <div className="space-y-6">
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-wrap items-center gap-3 sm:gap-4 min-w-0">
                     {isstatus.statusCode >= 200 && isstatus.statusCode < 400 ? (
-                      <CheckCircle2 className="text-green-500" size={24} />
+                      <CheckCircle2 className="text-green-500 shrink-0" size={24} />
                     ) : (
-                      <AlertTriangle className="text-red-500" size={24} />
+                      <AlertTriangle className="text-red-500 shrink-0" size={24} />
                     )}
 
-                    <div className="font-mono">
+                    <div className="font-mono min-w-0 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span
                         className={`text-2xl font-bold ${
                           isstatus.statusCode < 400 ? "text-green-400" : "text-red-500"
@@ -197,14 +197,14 @@ function Page() {
                       >
                         {isstatus.statusCode}
                       </span>
-                      <span className="ml-3 text-zinc-400 uppercase tracking-widest text-sm">
+                      <span className="text-zinc-400 uppercase tracking-widest text-xs sm:text-sm break-words">
                         {isstatus.message}
                       </span>
                     </div>
                   </div>
 
                   {isstatus.details && !isstatus.diagnostic && (
-                    <p className="text-xs font-mono text-red-400">{isstatus.details}</p>
+                    <p className="text-xs font-mono text-red-400 break-words">{isstatus.details}</p>
                   )}
 
                   {isstatus.diagnostic && (
@@ -225,7 +225,7 @@ function Page() {
                       </pre>
 
                       {isstatus.details && (
-                        <p className="mt-2 text-[10px] font-mono text-zinc-500 border-t border-zinc-900 pt-2 italic">
+                        <p className="mt-2 text-[10px] font-mono text-zinc-500 border-t border-zinc-900 pt-2 italic break-words">
                           SYSTEM_LOG: {isstatus.details}
                         </p>
                       )}
@@ -233,7 +233,7 @@ function Page() {
                   )}
                 </div>
               ) : (
-                <div className="p-4 border border-red-900 bg-red-950/10 text-red-500 font-mono text-xs uppercase tracking-widest">
+                <div className="p-4 border border-red-900 bg-red-950/10 text-red-500 font-mono text-xs uppercase tracking-widest break-words">
                   CRITICAL_ERROR: {isstatus}
                 </div>
               )
@@ -246,10 +246,10 @@ function Page() {
           </div>
         </div>
 
-        <div className="w-full grid md:grid-cols-3 justify-center items-center mt-10 gap-6 text-black">
+        <div className="w-full grid grid-cols-1 md:grid-cols-3 mt-8 sm:mt-10 gap-4 sm:gap-6 text-black">
           <Link
             href="/monitors"
-            className="bg-zinc-600/20 justify-center flex flex-col items-center gap-2 font-orbitron p-8 md:p-12 hover:bg-zinc-600/30 transition-all group"
+            className="bg-zinc-600/20 justify-center flex flex-col items-center gap-2 font-orbitron p-6 sm:p-8 md:p-12 hover:bg-zinc-600/30 transition-all group text-center min-w-0"
           >
             <Search className="mb-2 text-zinc-600 group-hover:text-black transition-colors" />
             <span className="text-3xl font-bold">{githubData}</span>
@@ -260,7 +260,7 @@ function Page() {
 
           <Link
             href="/monitors"
-            className="bg-zinc-600/20 justify-center flex flex-col items-center gap-2 font-orbitron p-8 md:p-12 hover:bg-zinc-600/30 transition-all group"
+            className="bg-zinc-600/20 justify-center flex flex-col items-center gap-2 font-orbitron p-6 sm:p-8 md:p-12 hover:bg-zinc-600/30 transition-all group text-center min-w-0"
           >
             <Activity className="mb-2 text-zinc-600 group-hover:text-green-600 transition-colors" />
             <span className="text-3xl font-bold">{monitorCount}</span>
@@ -271,7 +271,7 @@ function Page() {
 
           <Link
             href="/pipelines"
-            className="bg-zinc-600/20 justify-center flex flex-col items-center gap-2 font-orbitron p-8 md:p-12 hover:bg-zinc-600/30 transition-all group"
+            className="bg-zinc-600/20 justify-center flex flex-col items-center gap-2 font-orbitron p-6 sm:p-8 md:p-12 hover:bg-zinc-600/30 transition-all group text-center min-w-0"
           >
             <Bot className="mb-2 text-zinc-600 group-hover:text-blue-600 transition-colors" />
             <span className="text-3xl font-bold">{pipelineCount}</span>

@@ -49,7 +49,7 @@ const StyledWrapper = styled.div`
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 100%;
+  min-height: 100%;
 
   .stage {
     display: flex;
@@ -73,6 +73,9 @@ const StyledWrapper = styled.div`
     border-bottom: 22px solid currentColor;
     filter: drop-shadow(0 0 12px currentColor);
     animation: pulse 1s infinite;
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
   }
   .tip.reverse {
     transform: rotate(180deg);

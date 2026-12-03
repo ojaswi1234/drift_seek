@@ -44,7 +44,7 @@ export default function RootLayout({children}: Readonly<{children: React.ReactNo
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} ${orbitron.variable} ${consolas.variable} ${pressStart.variable} antialiased overflow-x-hidden`}
+        className={`${geistSans.variable} ${geistMono.variable} ${orbitron.variable} ${consolas.variable} ${pressStart.variable} antialiased overflow-x-clip`}
       >
         
         <Providers>

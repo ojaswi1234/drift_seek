@@ -467,18 +467,18 @@ export default function Page() {
 
   if (status === "loading") {
     return (
-      <div className="min-h-screen w-full bg-gray-50 text-gray-900 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
+      <div className="min-h-dvh w-full bg-gray-50 text-gray-900 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
         <GlobalLoader />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen w-full bg-gray-50 text-gray-900 font-sans pl-12 sm:pl-16 md:pl-16 lg:pl-18">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-          <div>
-            <h1 className="text-3xl font-bold font-orbitron tracking-tight text-gray-900">
+    <div className="min-h-dvh w-full bg-gray-50 text-gray-900 font-sans pl-12 sm:pl-16 md:pl-16 lg:pl-18">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 sm:mb-8">
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold font-orbitron tracking-tight text-gray-900">
               System Monitors
             </h1>
             <p className="mt-1 text-sm text-gray-500">
@@ -506,34 +506,34 @@ export default function Page() {
             <button
               type="button"
               onClick={handleOpenGithubModal}
-              className="px-4 py-2 bg-black text-white text-sm font-mono uppercase tracking-wider rounded-lg hover:bg-zinc-800 disabled:opacity-50 transition-colors flex items-center gap-2 cursor-pointer"
+              className="px-3.5 sm:px-4 py-2 min-h-10 bg-black text-white text-xs sm:text-sm font-mono uppercase tracking-wider rounded-lg hover:bg-zinc-800 disabled:opacity-50 transition-colors flex items-center gap-2 cursor-pointer"
               disabled={isEngineRunning}
             >
-              <GitCompare className="w-4 h-4" />
+              <GitCompare className="w-4 h-4 shrink-0" />
               A/B Test
             </button>
             <button
               type="button"
               onClick={() => setIsModalOpen(true)}
-              className="px-4 py-2 bg-white text-black text-sm font-mono uppercase tracking-wider rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors flex items-center gap-2 cursor-pointer"
+              className="px-3.5 sm:px-4 py-2 min-h-10 bg-white text-black text-xs sm:text-sm font-mono uppercase tracking-wider rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors flex items-center gap-2 cursor-pointer"
             >
-              <Activity className="w-4 h-4" />
+              <Activity className="w-4 h-4 shrink-0" />
               Add Monitor
             </button>
           </div>
         </div>
 
         {monitorsError && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 font-mono">
+          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 font-mono break-words">
             {monitorsError}
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2">
-            <div className="bg-white border border-gray-100 rounded-xl p-6">
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-lg font-bold font-orbitron tracking-wide text-gray-900">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+          <div className="lg:col-span-2 min-w-0">
+            <div className="bg-white border border-gray-100 rounded-xl p-4 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-5 sm:mb-6">
+                <h2 className="text-base sm:text-lg font-bold font-orbitron tracking-wide text-gray-900">
                   WebServer Monitors
                 </h2>
                 <div className="flex items-center gap-2">
@@ -541,7 +541,7 @@ export default function Page() {
                     type="button"
                     onClick={() => fetchMonitors()}
                     aria-label="Refresh monitors"
-                    className="p-1.5 text-gray-400 hover:text-gray-800 hover:bg-gray-100 rounded-md transition-colors cursor-pointer"
+                    className="p-2 min-w-9 min-h-9 flex items-center justify-center text-gray-400 hover:text-gray-800 hover:bg-gray-100 rounded-md transition-colors cursor-pointer"
                   >
                     <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
                   </button>
@@ -600,9 +600,9 @@ export default function Page() {
             </div>
           </div>
 
-          <aside className="bg-white border border-gray-100 rounded-xl p-6 flex flex-col h-[600px]">
-            <div className="flex items-center justify-between mb-6 shrink-0">
-              <h2 className="text-lg font-bold font-orbitron tracking-wide text-gray-900">
+          <aside className="bg-white border border-gray-100 rounded-xl p-4 sm:p-6 flex flex-col min-w-0 h-[420px] sm:h-[520px] lg:h-[600px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-5 sm:mb-6 shrink-0">
+              <h2 className="text-base sm:text-lg font-bold font-orbitron tracking-wide text-gray-900">
                 A/B Test Engine
               </h2>
               {isEngineRunning && (
@@ -614,7 +614,7 @@ export default function Page() {
             </div>
 
             {engineError && (
-              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 font-mono">
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 font-mono break-words">
                 {engineError}
               </div>
             )}
@@ -698,15 +698,15 @@ export default function Page() {
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
                       <button
                         type="button"
                         onClick={() => setSelectedResult(item)}
-                        className="px-3 py-1.5 text-xs font-mono bg-black text-white rounded hover:bg-zinc-800 transition-colors cursor-pointer"
+                        className="px-3 py-1.5 min-h-9 text-xs font-mono bg-black text-white rounded hover:bg-zinc-800 transition-colors cursor-pointer"
                       >
                         View Details
                       </button>
-                      <span className="text-[10px] text-gray-400 font-mono">
+                      <span className="text-[10px] text-gray-400 font-mono break-words">
                         {item.testedAt ? new Date(item.testedAt).toLocaleString() : ""}
                       </span>
                     </div>

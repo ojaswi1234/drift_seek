@@ -115,8 +115,8 @@ const WebserverMonitorModal = ({
           <X size={20} />
         </button>
 
-        <form onSubmit={handleSubmit} className="p-2 sm:p-4">
-          <h2 id="add-monitor-title" className="text-2xl font-bold mb-2 text-black">
+        <form onSubmit={handleSubmit} className="p-1 sm:p-4">
+          <h2 id="add-monitor-title" className="text-xl sm:text-2xl font-bold mb-2 text-black pr-10">
             Add New Monitor
           </h2>
           <p className="text-gray-600 text-sm mb-5">
@@ -166,11 +166,11 @@ const WebserverMonitorModal = ({
             className="w-full p-2.5 border border-gray-300 rounded mb-5 text-black bg-white outline-none focus:border-black"
           />
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 bg-black text-white py-2.5 rounded uppercase tracking-widest text-sm hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
+              className="flex-1 min-w-[140px] bg-black text-white py-2.5 rounded uppercase tracking-widest text-sm hover:bg-zinc-800 disabled:opacity-50 transition-colors cursor-pointer"
             >
               {isSubmitting ? "Saving..." : successMessage ? "Add Another" : "Save Monitor"}
             </button>

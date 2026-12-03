@@ -218,7 +218,7 @@ export default function ProfilePage() {
 
   if (status === "loading" || (status === "authenticated" && isLoading && !data)) {
     return (
-      <div className="min-h-screen w-full bg-gray-50 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
+      <div className="min-h-dvh w-full bg-gray-50 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
         <GlobalLoader />
       </div>
     );
@@ -228,13 +228,13 @@ export default function ProfilePage() {
   const hasPending = Boolean(data?.myRequests?.some((r) => r.status === "pending"));
 
   return (
-    <div className="min-h-screen w-full bg-gray-50 text-gray-900 font-sans pl-12 sm:pl-16 lg:pl-18">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="min-h-dvh w-full bg-gray-50 text-gray-900 font-sans pl-12 sm:pl-16 lg:pl-18">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5 sm:space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold font-orbitron tracking-tight text-gray-900 flex items-center gap-3">
-              <User className="w-7 h-7" />
-              Profile &amp; Runner Access
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold font-orbitron tracking-tight text-gray-900 flex items-center gap-2.5 sm:gap-3">
+              <User className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
+              <span>Profile &amp; Runner Access</span>
             </h1>
             <p className="mt-1 text-sm text-gray-500">
               Manage your GitHub personal-account runner credentials and Central Runner access requests
@@ -244,7 +244,7 @@ export default function ProfilePage() {
             type="button"
             onClick={loadProfileData}
             disabled={isLoading}
-            className="px-4 py-2 bg-black text-white text-xs font-mono uppercase tracking-wider rounded-lg hover:bg-zinc-800 disabled:opacity-50 transition-colors flex items-center gap-2 cursor-pointer self-start"
+            className="px-4 py-2 min-h-10 bg-black text-white text-xs font-mono uppercase tracking-wider rounded-lg hover:bg-zinc-800 disabled:opacity-50 transition-colors flex items-center gap-2 cursor-pointer self-start"
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
             Refresh
@@ -254,19 +254,19 @@ export default function ProfilePage() {
         {error && (
           <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-xs font-mono text-red-700 flex items-center gap-2">
             <AlertTriangle size={15} className="shrink-0" />
-            <span>{error}</span>
+            <span className="break-words min-w-0">{error}</span>
           </div>
         )}
         {notice && (
           <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-mono text-emerald-800 flex items-center gap-2">
             <CheckCircle2 size={15} className="shrink-0" />
-            <span>{notice}</span>
+            <span className="break-words min-w-0">{notice}</span>
           </div>
         )}
 
         {/* Account & Personal Runner Card */}
-        <section className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="flex items-center gap-4 min-w-0">
+        <section className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5 sm:gap-6">
+          <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
             {profile?.image ? (
               <Image
                 src={profile.image}
@@ -280,7 +280,7 @@ export default function ProfilePage() {
                 <User className="w-6 h-6 text-gray-500" />
               </div>
             )}
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-bold text-gray-900 truncate">{profile?.name || "GitHub User"}</h2>
                 {data?.isAdmin && (
@@ -291,15 +291,15 @@ export default function ProfilePage() {
               </div>
               <p className="text-xs font-mono text-gray-500 truncate">{profile?.email}</p>
               {profile?.username && (
-                <p className="text-xs font-mono text-gray-400">@{profile.username}</p>
+                <p className="text-xs font-mono text-gray-400 truncate">@{profile.username}</p>
               )}
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 shrink-0">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 shrink-0 max-w-full">
             {profile?.hasWorkflowScope ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-mono text-emerald-800">
-                <ShieldCheck size={14} /> Personal Runner OAuth Ready
+                <ShieldCheck size={14} className="shrink-0" /> Personal Runner OAuth Ready
               </span>
             ) : (
               <button
@@ -307,16 +307,16 @@ export default function ProfilePage() {
                 onClick={() => signIn("github")}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-mono uppercase tracking-wider cursor-pointer"
               >
-                <KeyRound size={14} /> Reconnect GitHub (`workflow` scope)
+                <KeyRound size={14} className="shrink-0" /> Reconnect GitHub (`workflow` scope)
               </button>
             )}
           </div>
         </section>
 
         {/* User Central Runner Access Request + Status */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <section className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between gap-2">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
+          <section className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-orbitron font-bold text-gray-900">
                 Central Runner Access
               </h2>
@@ -350,7 +350,7 @@ export default function ProfilePage() {
                   Expires: {new Date(data.activeGrant.expiresAt).toLocaleString()}
                 </p>
                 {data.activeGrant.reviewNote && (
-                  <p className="text-[11px]">Reviewer note: {data.activeGrant.reviewNote}</p>
+                  <p className="text-[11px] break-words">Reviewer note: {data.activeGrant.reviewNote}</p>
                 )}
               </div>
             )}
@@ -419,7 +419,7 @@ export default function ProfilePage() {
           </section>
 
           {/* My Access Request History */}
-          <section className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm flex flex-col">
+          <section className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col min-w-0">
             <h2 className="text-base font-orbitron font-bold text-gray-900 mb-3">
               Your Access Request History
             </h2>
@@ -431,14 +431,14 @@ export default function ProfilePage() {
             ) : (
               <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1 scrollbtn">
                 {data.myRequests.map((req) => (
-                  <div key={req._id} className="p-3 rounded-xl border border-gray-200 bg-gray-50/70 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-mono font-bold text-gray-900">
+                  <div key={req._id} className="p-3 rounded-xl border border-gray-200 bg-gray-50/70 space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-mono font-bold text-gray-900 break-words min-w-0">
                         {req.approvedDurationHours || req.requestedDurationHours}h requested
                         {req.targetRepoHint ? ` • ${req.targetRepoHint}` : ""}
                       </span>
                       <span
-                        className={`px-2 py-0.5 text-[10px] font-mono uppercase rounded-full font-bold ${
+                        className={`px-2 py-0.5 text-[10px] font-mono uppercase rounded-full font-bold shrink-0 ${
                           req.status === "approved"
                             ? "bg-emerald-100 text-emerald-700"
                             : req.status === "pending"
@@ -449,13 +449,13 @@ export default function ProfilePage() {
                         {req.status}
                       </span>
                     </div>
-                    <p className="text-xs text-gray-600">{req.reason}</p>
+                    <p className="text-xs text-gray-600 break-words">{req.reason}</p>
                     <div className="text-[10px] font-mono text-gray-400 flex flex-wrap gap-3">
                       {req.createdAt && <span>Submitted: {new Date(req.createdAt).toLocaleString()}</span>}
                       {req.expiresAt && <span>Expires: {new Date(req.expiresAt).toLocaleString()}</span>}
                     </div>
                     {req.reviewNote && (
-                      <p className="text-[11px] font-mono text-gray-700">Note: {req.reviewNote}</p>
+                      <p className="text-[11px] font-mono text-gray-700 break-words">Note: {req.reviewNote}</p>
                     )}
                   </div>
                 ))}
@@ -467,19 +467,19 @@ export default function ProfilePage() {
         {/* Admin Review Queue & Auto-Rotating Token Vault */}
         {data?.isAdmin && (
           <div className="space-y-6 pt-2">
-            <section className="bg-white border border-gray-300 rounded-2xl p-6 shadow-sm space-y-4">
+            <section className="bg-white border border-gray-300 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <h2 className="text-base font-orbitron font-bold text-gray-900 flex items-center gap-2">
-                    <KeyRound size={18} />
-                    Central Runner Token Vault (Admin Only)
+                    <KeyRound size={18} className="shrink-0" />
+                    <span>Central Runner Token Vault (Admin Only)</span>
                   </h2>
                   <p className="text-xs text-gray-500 mt-0.5">
                     Auto-rotates via GitHub App (1h tokens) when configured, or uses your AES-256-GCM encrypted Admin OAuth session vault cleanly without manual PAT pasting.
                   </p>
                 </div>
                 <span
-                  className={`px-2.5 py-1 text-xs font-mono rounded-full shrink-0 ${
+                  className={`px-2.5 py-1 text-xs font-mono rounded-full shrink-0 self-start sm:self-auto ${
                     data.centralTokenStatus?.configured
                       ? "bg-emerald-100 text-emerald-800 font-semibold"
                       : "bg-red-100 text-red-700"
@@ -494,9 +494,9 @@ export default function ProfilePage() {
                   type="button"
                   onClick={() => handleVaultAction("link-admin-vault")}
                   disabled={busyActionId === "link-admin-vault"}
-                  className="px-4 py-2 bg-black hover:bg-zinc-800 disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider rounded-lg inline-flex items-center gap-2 cursor-pointer"
+                  className="px-4 py-2 min-h-10 bg-black hover:bg-zinc-800 disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider rounded-lg inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <Link2 size={14} />
+                  <Link2 size={14} className="shrink-0" />
                   {busyActionId === "link-admin-vault"
                     ? "Linking..."
                     : "Auto-Link Current Admin Session"}
@@ -506,13 +506,13 @@ export default function ProfilePage() {
                     type="button"
                     onClick={() => handleVaultAction("unlink-admin-vault")}
                     disabled={busyActionId === "unlink-admin-vault"}
-                    className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-red-700 text-xs font-mono uppercase tracking-wider rounded-lg inline-flex items-center gap-2 cursor-pointer"
+                    className="px-4 py-2 min-h-10 bg-gray-100 hover:bg-gray-200 text-red-700 text-xs font-mono uppercase tracking-wider rounded-lg inline-flex items-center gap-2 cursor-pointer"
                   >
-                    <Unlink size={14} /> Unlink Vault
+                    <Unlink size={14} className="shrink-0" /> Unlink Vault
                   </button>
                 )}
                 {data.centralTokenStatus?.vaultLinkedAt && (
-                  <span className="text-[11px] font-mono text-gray-500">
+                  <span className="text-[11px] font-mono text-gray-500 break-words">
                     Linked by {data.centralTokenStatus.vaultLinkedBy} on{" "}
                     {new Date(data.centralTokenStatus.vaultLinkedAt).toLocaleString()}
                   </span>
@@ -520,7 +520,7 @@ export default function ProfilePage() {
               </div>
             </section>
 
-            <section className="bg-white border border-gray-300 rounded-2xl p-6 shadow-sm space-y-4">
+            <section className="bg-white border border-gray-300 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
               <h2 className="text-base font-orbitron font-bold text-gray-900">
                 Team Review Queue — Central Runner Requests ({data.adminQueue?.length || 0})
               </h2>
@@ -536,15 +536,15 @@ export default function ProfilePage() {
                     return (
                       <div
                         key={req._id}
-                        className={`p-4 rounded-xl border space-y-3 ${
+                        className={`p-3.5 sm:p-4 rounded-xl border space-y-3 ${
                           req.status === "pending"
                             ? "border-amber-300 bg-amber-50/40"
                             : "border-gray-200 bg-white"
                         }`}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-bold text-gray-900">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-bold text-gray-900 break-words">
                               {req.requesterName || req.requesterEmail}{" "}
                               {req.requesterUsername && (
                                 <span className="font-mono text-xs text-gray-500">
@@ -552,10 +552,10 @@ export default function ProfilePage() {
                                 </span>
                               )}
                             </p>
-                            <p className="text-xs font-mono text-gray-500">{req.requesterEmail}</p>
+                            <p className="text-xs font-mono text-gray-500 break-all">{req.requesterEmail}</p>
                           </div>
                           <span
-                            className={`px-2.5 py-0.5 text-[10px] font-mono uppercase rounded-full font-bold ${
+                            className={`px-2.5 py-0.5 text-[10px] font-mono uppercase rounded-full font-bold shrink-0 ${
                               req.status === "pending"
                                 ? "bg-amber-100 text-amber-800"
                                 : req.status === "approved" && !isExpired
@@ -567,7 +567,7 @@ export default function ProfilePage() {
                           </span>
                         </div>
 
-                        <div className="text-xs text-gray-700 space-y-1">
+                        <div className="text-xs text-gray-700 space-y-1 break-words">
                           <p>
                             <strong>Requested:</strong> {req.requestedDurationHours}h
                             {req.targetRepoHint ? ` • Repo: ${req.targetRepoHint}` : ""}
@@ -598,7 +598,7 @@ export default function ProfilePage() {
                                       [req._id]: Number(e.target.value),
                                     }))
                                   }
-                                  className="w-20 px-2 py-1 border border-gray-200 rounded bg-white text-black text-xs"
+                                  className="w-20 px-2 py-1.5 border border-gray-200 rounded bg-white text-black text-xs"
                                 />
                               </label>
                               <input
@@ -608,7 +608,7 @@ export default function ProfilePage() {
                                 onChange={(e) =>
                                   setAdminNotes((prev) => ({ ...prev, [req._id]: e.target.value }))
                                 }
-                                className="flex-1 min-w-[160px] px-2.5 py-1 border border-gray-200 rounded bg-white text-black text-xs font-mono"
+                                className="w-full sm:w-auto sm:flex-1 min-w-0 px-2.5 py-1.5 border border-gray-200 rounded bg-white text-black text-xs font-mono"
                               />
                               <button
                                 type="button"
@@ -616,7 +616,7 @@ export default function ProfilePage() {
                                 onClick={() =>
                                   handleAdminReview(req._id, "approve", req.requestedDurationHours)
                                 }
-                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-mono rounded inline-flex items-center gap-1 cursor-pointer"
+                                className="px-3 py-2 min-h-9 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-mono rounded inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <CheckCircle2 size={13} /> Approve
                               </button>
@@ -626,7 +626,7 @@ export default function ProfilePage() {
                                 onClick={() =>
                                   handleAdminReview(req._id, "reject", req.requestedDurationHours)
                                 }
-                                className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-mono rounded inline-flex items-center gap-1 cursor-pointer"
+                                className="px-3 py-2 min-h-9 bg-red-600 hover:bg-red-700 text-white text-xs font-mono rounded inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <XCircle size={13} /> Reject
                               </button>
@@ -639,7 +639,7 @@ export default function ProfilePage() {
                               onClick={() =>
                                 handleAdminReview(req._id, "revoke", req.requestedDurationHours)
                               }
-                              className="px-3 py-1.5 bg-red-50 border border-red-200 hover:bg-red-100 text-red-700 text-xs font-mono rounded inline-flex items-center gap-1 cursor-pointer"
+                              className="px-3 py-2 min-h-9 bg-red-50 border border-red-200 hover:bg-red-100 text-red-700 text-xs font-mono rounded inline-flex items-center gap-1 cursor-pointer"
                             >
                               <XCircle size={13} /> Revoke Access Now
                             </button>

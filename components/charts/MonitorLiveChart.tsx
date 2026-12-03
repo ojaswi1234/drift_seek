@@ -443,7 +443,7 @@ export function MonitorSparkline({
     >
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-10 overflow-hidden"
+        className="min-w-0 flex-1 h-10 overflow-hidden"
         aria-label="Live monitor ECG telemetry sparkline"
       >
         <defs>
@@ -626,7 +626,8 @@ export function MonitorTelemetryChart({
       scales: {
         x: {
           ticks: {
-            maxTicksLimit: 8,
+            maxTicksLimit: 5,
+            autoSkipPadding: 14,
             font: { size: 10, family: "monospace" },
             color: "#6b7280",
           },
@@ -651,8 +652,9 @@ export function MonitorTelemetryChart({
         legend: {
           position: "bottom",
           labels: {
-            boxWidth: 12,
-            font: { size: 11, family: "monospace" },
+            boxWidth: 10,
+            padding: 10,
+            font: { size: 10, family: "monospace" },
           },
         },
         tooltip: {
@@ -663,7 +665,8 @@ export function MonitorTelemetryChart({
               const s = series[idx];
               return [
                 `Status: ${s.status.toUpperCase()}${s.httpStatusCode ? ` (${s.httpStatusCode})` : ""}`,
-                `Mode: ${s.mode} • Cache: ${s.cacheStatus} • Source: ${s.source}`,
+                `Mode: ${s.mode} • Cache: ${s.cacheStatus}`,
+                `Source: ${s.source}`,
               ];
             },
           },
@@ -707,12 +710,12 @@ export function MonitorTelemetryChart({
             Blackbox Phases
           </button>
         </div>
-        <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-gray-100 text-gray-600">
+        <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-gray-100 text-gray-600 max-w-full truncate">
           Feed: {source}
         </span>
       </div>
 
-      <div className="h-[290px] bg-white border border-gray-200 rounded-xl p-3">
+      <div className="relative h-[230px] sm:h-[290px] w-full min-w-0 bg-white border border-gray-200 rounded-xl p-2 sm:p-3">
         <Line data={viewMode === "latency" ? latencyData : phasesData} options={options} />
       </div>
     </div>

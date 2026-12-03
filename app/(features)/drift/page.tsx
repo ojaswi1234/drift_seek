@@ -278,21 +278,21 @@ export default function DriftEnginePage() {
 
   if (status === "loading") {
     return (
-      <div className="min-h-screen w-full bg-gray-50 text-gray-900 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
+      <div className="min-h-dvh w-full bg-gray-50 text-gray-900 flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
         <GlobalLoader />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen w-full bg-gray-50 text-gray-900 font-sans pl-12 sm:pl-16 md:pl-16 lg:pl-18">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="min-h-dvh w-full bg-gray-50 text-gray-900 font-sans pl-12 sm:pl-16 md:pl-16 lg:pl-18">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-3xl font-bold font-orbitron tracking-tight text-gray-900 flex items-center gap-3">
-                <Search className="w-7 h-7" />
-                Drift Detection Engine
+              <h1 className="text-2xl sm:text-3xl font-bold font-orbitron tracking-tight text-gray-900 flex items-center gap-2.5 sm:gap-3">
+                <Search className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
+                <span>Drift Detection Engine</span>
               </h1>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -347,10 +347,10 @@ export default function DriftEnginePage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
           <form
             onSubmit={handleScan}
-            className="bg-white border border-gray-200 rounded-xl p-6 space-y-5 h-fit"
+            className="bg-white border border-gray-200 rounded-xl p-4 sm:p-6 space-y-5 h-fit min-w-0"
           >
             <h2 className="text-base font-orbitron font-bold text-gray-900 uppercase tracking-wider">
               Scan Configuration
@@ -391,7 +391,7 @@ export default function DriftEnginePage() {
               >
                 Official Branch
               </label>
-              <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 bg-white">
+              <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 bg-white min-w-0">
                 <GitBranch size={15} className="text-gray-400 shrink-0" />
                 <select
                   id="drift-branch-select"
@@ -500,14 +500,14 @@ export default function DriftEnginePage() {
 
               {inputMode === "daemon" ? (
                 <div>
-                  <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 bg-white">
+                  <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 bg-white min-w-0">
                     <Container size={15} className="text-gray-400 shrink-0" />
                     <select
                       id="drift-container-select"
                       value={selectedContainerId}
                       onChange={(e) => setSelectedContainerId(e.target.value)}
                       disabled={containers.length === 0}
-                      className="w-full bg-white text-black text-sm font-mono outline-none"
+                      className="min-w-0 flex-1 w-full bg-white text-black text-sm font-mono outline-none"
                     >
                       <option value="">
                         {containers.length === 0
@@ -529,7 +529,7 @@ export default function DriftEnginePage() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-mono text-gray-500">
                       Run: <code>docker inspect &lt;container&gt;</code>
                     </span>
@@ -591,25 +591,25 @@ export default function DriftEnginePage() {
             </button>
           </form>
 
-          <div className="lg:col-span-2 bg-white border border-gray-200 rounded-xl p-6 min-h-[420px]">
+          <div className="lg:col-span-2 min-w-0 bg-white border border-gray-200 rounded-xl p-4 sm:p-6 min-h-[300px] sm:min-h-[420px]">
             <h2 className="text-base font-orbitron font-bold text-gray-900 uppercase tracking-wider mb-4">
               Drift Analysis Report
             </h2>
 
             {error && (
-              <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-sm font-mono text-red-700">
+              <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg text-sm font-mono text-red-700 break-words">
                 {error}
               </div>
             )}
 
             {result?.alertNote && (
-              <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs font-mono text-amber-800">
+              <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs font-mono text-amber-800 break-words">
                 {result.alertNote}
               </div>
             )}
 
             {!result ? (
-              <div className="text-center py-16 text-gray-400 border-2 border-dashed border-gray-200 rounded-xl">
+              <div className="text-center py-12 sm:py-16 px-4 text-gray-400 border-2 border-dashed border-gray-200 rounded-xl">
                 <Container className="w-12 h-12 mx-auto mb-3 opacity-50" />
                 <p className="text-sm text-gray-600 font-medium">
                   Select a GitHub repository config and container snapshot or owned daemon container to detect drift.
@@ -627,61 +627,61 @@ export default function DriftEnginePage() {
                       : "bg-red-50 border-red-200 text-red-900"
                   }`}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     {result.report.status === "IN_SYNC" ? (
                       <CheckCircle2 className="text-emerald-600 shrink-0" size={24} />
                     ) : (
                       <AlertTriangle className="text-red-600 shrink-0" size={24} />
                     )}
-                    <div>
-                      <p className="font-orbitron font-bold text-lg">
+                    <div className="min-w-0">
+                      <p className="font-orbitron font-bold text-base sm:text-lg break-words">
                         {result.report.status === "IN_SYNC"
                           ? "IN SYNC — No Configuration Drift"
                           : `DRIFT DETECTED (${result.report.driftCount} issue${
                               result.report.driftCount === 1 ? "" : "s"
                             })`}
                       </p>
-                      <p className="text-xs font-mono opacity-80">
+                      <p className="text-xs font-mono opacity-80 break-all">
                         {result.repo}@{result.branch}:{result.filePath} vs container &quot;{result.live.name}&quot; (
                         {result.sourceMode || "daemon"})
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-mono opacity-75">
+                  <span className="text-xs font-mono opacity-75 shrink-0">
                     {new Date(result.checkedAt).toLocaleTimeString()}
                   </span>
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-lg bg-gray-50 border border-gray-200 text-xs font-mono space-y-1">
-                    <p className="font-bold uppercase text-gray-500 mb-2">
+                  <div className="p-4 rounded-lg bg-gray-50 border border-gray-200 text-xs font-mono space-y-1 min-w-0 break-words">
+                    <p className="font-bold uppercase text-gray-500 mb-2 break-all">
                       GitHub Spec ({result.gitSpec.sourceType}
                       {result.gitSpec.resolvedServiceName
                         ? `:${result.gitSpec.resolvedServiceName}`
                         : ""}
                       )
                     </p>
-                    <p>Image: {result.gitSpec.image || "unspecified"}</p>
+                    <p className="break-all">Image: {result.gitSpec.image || "unspecified"}</p>
                     <p>
                       Memory Limit:{" "}
                       {result.gitSpec.memoryLimitMb ? `${result.gitSpec.memoryLimitMb} MB` : "unspecified"}
                     </p>
                     <p>CPU Limit: {result.gitSpec.cpus ?? "unspecified"}</p>
-                    <p>Ports: {result.gitSpec.ports.join(", ") || "none"}</p>
+                    <p className="break-all">Ports: {result.gitSpec.ports.join(", ") || "none"}</p>
                     <p>Declared Env Keys: {result.gitSpec.envCount}</p>
                     {result.gitSpec.envFiles && result.gitSpec.envFiles.length > 0 && (
-                      <p className="text-gray-500">Env Files: {result.gitSpec.envFiles.join(", ")}</p>
+                      <p className="text-gray-500 break-all">Env Files: {result.gitSpec.envFiles.join(", ")}</p>
                     )}
                   </div>
-                  <div className="p-4 rounded-lg bg-gray-50 border border-gray-200 text-xs font-mono space-y-1">
-                    <p className="font-bold uppercase text-gray-500 mb-2">Live Container ({result.live.name})</p>
-                    <p>Image: {result.live.image || "unspecified"}</p>
+                  <div className="p-4 rounded-lg bg-gray-50 border border-gray-200 text-xs font-mono space-y-1 min-w-0 break-words">
+                    <p className="font-bold uppercase text-gray-500 mb-2 break-all">Live Container ({result.live.name})</p>
+                    <p className="break-all">Image: {result.live.image || "unspecified"}</p>
                     <p>
                       Memory Limit:{" "}
                       {result.live.memoryLimitMb ? `${result.live.memoryLimitMb} MB` : "unlimited"}
                     </p>
                     <p>CPU Limit: {result.live.cpus ?? "unlimited"}</p>
-                    <p>Ports: {result.live.ports.join(", ") || "none"}</p>
+                    <p className="break-all">Ports: {result.live.ports.join(", ") || "none"}</p>
                     <p>Runtime Env Keys: {result.live.envCount}</p>
                   </div>
                 </div>
@@ -691,17 +691,17 @@ export default function DriftEnginePage() {
                     {result.report.drifts.map((drift, i) => (
                       <div
                         key={`${drift.category}-${drift.key}-${i}`}
-                        className="p-4 rounded-lg border border-gray-200 bg-white space-y-2"
+                        className="p-4 rounded-lg border border-gray-200 bg-white space-y-2 min-w-0"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-zinc-900 text-white">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-zinc-900 text-white shrink-0">
                               {drift.category}
                             </span>
-                            <span className="font-mono font-bold text-sm text-black">{drift.key}</span>
+                            <span className="font-mono font-bold text-sm text-black break-all">{drift.key}</span>
                           </div>
                           <span
-                            className={`px-2 py-0.5 text-[10px] font-mono uppercase rounded ${
+                            className={`px-2 py-0.5 text-[10px] font-mono uppercase rounded shrink-0 ${
                               drift.severity === "critical"
                                 ? "bg-red-100 text-red-700"
                                 : drift.severity === "warning"
@@ -712,13 +712,13 @@ export default function DriftEnginePage() {
                             {drift.driftType.replace(/_/g, " ")}
                           </span>
                         </div>
-                        <p className="text-xs text-gray-600">{drift.message}</p>
+                        <p className="text-xs text-gray-600 break-words">{drift.message}</p>
                         <div className="grid sm:grid-cols-2 gap-2 text-xs font-mono pt-1">
-                          <div className="p-2 rounded bg-gray-50 border border-gray-100 truncate">
+                          <div className="p-2 rounded bg-gray-50 border border-gray-100 min-w-0 truncate">
                             <span className="text-gray-400">GitHub: </span>
                             <span className="text-gray-900">{drift.expected}</span>
                           </div>
-                          <div className="p-2 rounded bg-red-50/50 border border-red-100 truncate">
+                          <div className="p-2 rounded bg-red-50/50 border border-red-100 min-w-0 truncate">
                             <span className="text-gray-400">Live: </span>
                             <span className="text-red-700">{drift.actual}</span>
                           </div>

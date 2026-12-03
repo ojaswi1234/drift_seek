@@ -154,17 +154,17 @@ export default function WallpaperModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onCancel} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="wallpaper-modal-title"
-        className="relative bg-[#0c0c0c] text-zinc-200 border border-zinc-800/80 rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[80vh]"
+        className="relative bg-[#0c0c0c] text-zinc-200 border border-zinc-800/80 rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90dvh]"
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800/60 bg-zinc-900/40">
-          <div>
-            <h2 id="wallpaper-modal-title" className="text-sm font-mono text-zinc-200">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-zinc-800/60 bg-zinc-900/40 shrink-0">
+          <div className="min-w-0">
+            <h2 id="wallpaper-modal-title" className="text-sm font-mono text-zinc-200 truncate">
               Terminal Wallpapers
             </h2>
             <p className="text-xs text-zinc-400 mt-1">Manage your private terminal backgrounds</p>
@@ -173,13 +173,13 @@ export default function WallpaperModal({
             type="button"
             aria-label="Close wallpaper dialog"
             onClick={onCancel}
-            className="text-zinc-400 hover:text-zinc-200 transition-colors p-1 cursor-pointer"
+            className="text-zinc-400 hover:text-zinc-200 transition-colors p-2 min-w-9 min-h-9 flex items-center justify-center cursor-pointer shrink-0"
           >
             <X size={16} />
           </button>
         </div>
 
-        <div className="p-6 flex-1 overflow-y-auto overscroll-contain">
+        <div className="p-4 sm:p-6 flex-1 overflow-y-auto overscroll-contain">
           {error && (
             <div className="mb-4 p-3 rounded bg-red-950/40 border border-red-800/60 text-xs font-mono text-red-400">
               {error}
@@ -211,7 +211,7 @@ export default function WallpaperModal({
               No wallpapers uploaded yet.
             </p>
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
               {wallpapers.map((wp) => (
                 <div
                   key={wp._id}
@@ -225,7 +225,7 @@ export default function WallpaperModal({
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={wp.image} alt="Wallpaper" className="w-full h-full object-cover" />
 
-                    <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
+                    <div className="absolute inset-0 bg-black/50 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 transition-opacity flex flex-wrap items-center justify-center gap-2 p-2">
                       {!wp.isActive && (
                         <button
                           type="button"

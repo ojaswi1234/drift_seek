@@ -224,16 +224,16 @@ function TerminalInstance({
         />
       )}
 
-      <div className="relative z-10 flex flex-col h-full">
+      <div className="relative z-10 flex flex-col h-full min-h-0">
         <div
-          className={`flex items-center justify-between px-6 py-2 border-b ${
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-2 border-b ${
             themeMode === "dark"
               ? "border-zinc-800/50 bg-zinc-900/40 backdrop-blur-md"
               : "border-zinc-200 bg-white/70 backdrop-blur-md"
           }`}
         >
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+            <div className="flex items-center gap-2 shrink-0">
               <div
                 className={`w-1.5 h-1.5 rounded-full ${
                   isShellConnected
@@ -250,7 +250,7 @@ function TerminalInstance({
               </span>
             </div>
             <span
-              className={`text-xs font-mono ${
+              className={`text-xs font-mono truncate min-w-0 ${
                 themeMode === "dark" ? "text-zinc-500" : "text-zinc-800 font-medium"
               }`}
             >
@@ -258,7 +258,7 @@ function TerminalInstance({
             </span>
           </div>
           {mode === "team" && roomId && (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 shrink-0">
               <div className="flex items-center gap-2">
                 <Users size={12} className="text-emerald-500/70" />
                 <span className="text-xs font-mono text-emerald-500/70">ROOM: {roomId}</span>
@@ -269,19 +269,19 @@ function TerminalInstance({
 
         <div
           ref={scrollRef}
-          className={`flex-1 p-6 overflow-y-auto font-mono text-sm custom-scrollbar ${
+          className={`flex-1 p-3 sm:p-6 overflow-y-auto font-mono text-sm custom-scrollbar ${
             themeMode === "dark" ? "text-zinc-300" : "text-zinc-900"
           }`}
         >
-          <div className="mb-8 opacity-90 text-xs">
+          <div className="mb-6 sm:mb-8 opacity-90 text-xs">
             <div
               style={{ fontFamily: "var(--font-press-start), monospace" }}
-              className="text-2xl md:text-6xl bg-clip-text text-transparent bg-linear-to-r from-emerald-400 via-cyan-400 to-blue-500 mb-6 select-none"
+              className="text-lg sm:text-3xl md:text-5xl lg:text-6xl bg-clip-text text-transparent bg-linear-to-r from-emerald-400 via-cyan-400 to-blue-500 mb-4 sm:mb-6 select-none break-words"
             >
               Drift_Seeker
             </div>
             <div
-              className={`space-y-1 font-mono ${
+              className={`space-y-1 font-mono break-words ${
                 themeMode === "dark" ? "text-zinc-400" : "text-zinc-800 font-medium"
               }`}
             >
@@ -321,11 +321,11 @@ function TerminalInstance({
                 className={
                   line.isPrompt || line.text.includes("[client]")
                     ? themeMode === "dark"
-                      ? "text-zinc-500"
-                      : "text-zinc-600 font-medium"
+                      ? "text-zinc-500 whitespace-pre-wrap break-words"
+                      : "text-zinc-600 font-medium whitespace-pre-wrap break-words"
                     : themeMode === "dark"
-                      ? "text-green-500 whitespace-pre-wrap"
-                      : "text-emerald-700 font-semibold whitespace-pre-wrap"
+                      ? "text-green-500 whitespace-pre-wrap break-words"
+                      : "text-emerald-700 font-semibold whitespace-pre-wrap break-words"
                 }
               >
                 {line.text}
@@ -333,7 +333,7 @@ function TerminalInstance({
             ))}
           </div>
 
-          <form onSubmit={handleCommand} className="flex items-center gap-2 mt-2 relative z-10">
+          <form onSubmit={handleCommand} className="flex items-center gap-2 mt-2 relative z-10 min-w-0">
             <span
               className={
                 themeMode === "dark"
@@ -345,7 +345,7 @@ function TerminalInstance({
             </span>
             <input
               aria-label="Terminal command input"
-              className={`bg-transparent border-none outline-none flex-1 placeholder-zinc-600 ${
+              className={`bg-transparent border-none outline-none flex-1 min-w-0 text-base sm:text-sm placeholder-zinc-600 ${
                 themeMode === "dark"
                   ? "text-green-400 caret-green-500"
                   : "text-zinc-950 font-medium caret-emerald-700"
@@ -435,7 +435,7 @@ export default function Page() {
 
   if (status === "loading") {
     return (
-      <div className="min-h-screen w-full bg-zinc-950 text-white flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
+      <div className="min-h-dvh w-full bg-zinc-950 text-white flex items-center justify-center pl-12 sm:pl-16 lg:pl-18">
         <GlobalLoader />
       </div>
     );
@@ -474,7 +474,7 @@ export default function Page() {
 
   return (
     <div
-      className={`min-h-screen w-full flex items-center justify-center pl-16 sm:pl-20 md:pl-24 pr-4 md:pr-8 py-4 md:py-8 font-sans selection:bg-emerald-500/30 overflow-hidden transition-colors duration-300 ${
+      className={`min-h-dvh w-full flex items-center justify-center pl-12 sm:pl-16 lg:pl-18 pr-2 sm:pr-4 md:pr-8 py-2 sm:py-4 md:py-8 font-sans selection:bg-emerald-500/30 transition-colors duration-300 ${
         themeMode === "dark" ? "bg-zinc-950 text-zinc-100" : "bg-zinc-100 text-zinc-900"
       }`}
     >
@@ -487,26 +487,32 @@ export default function Page() {
 
       <div
         ref={layoutRef}
-        className={`rounded-xl shadow-2xl flex flex-col overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] origin-center w-full max-w-full h-[calc(100vh-2rem)] md:h-[calc(100vh-4rem)] border ${
+        className={`rounded-xl shadow-2xl flex flex-col overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] origin-center w-full max-w-full h-[calc(100dvh-1rem)] sm:h-[calc(100dvh-2rem)] md:h-[calc(100dvh-4rem)] min-h-[300px] border ${
           themeMode === "dark"
             ? "bg-[#0c0c0c] border-zinc-800/60"
             : "bg-white border-zinc-200"
         }`}
       >
         <div
-          className={`flex border-b ${
+          className={`flex flex-wrap sm:flex-nowrap items-center justify-between border-b ${
             themeMode === "dark" ? "bg-zinc-950 border-zinc-800/60" : "bg-white border-zinc-200"
           }`}
         >
           <TerminalDropdown currentMode={themeMode} onModeChange={setThemeMode} />
 
-          <div role="tablist" aria-label="Terminal tabs" className="flex flex-1 overflow-x-auto scrollbar-hide">
+          <div
+            role="tablist"
+            aria-label="Terminal tabs"
+            className={`order-last sm:order-none w-full sm:w-auto sm:flex-1 flex overflow-x-auto scrollbar-hide border-t sm:border-t-0 ${
+              themeMode === "dark" ? "border-zinc-800/60" : "border-zinc-200"
+            }`}
+          >
             {tabs.map((tab) => {
               const isTabActive = activeTabId === tab.id;
               return (
                 <div
                   key={tab.id}
-                  className={`group flex items-center border-r transition-all duration-200 min-w-35 max-w-50 ${
+                  className={`group flex items-center border-r transition-all duration-200 min-w-28 sm:min-w-35 max-w-50 ${
                     themeMode === "dark" ? "border-zinc-800/60" : "border-zinc-200"
                   } ${
                     isTabActive
@@ -523,7 +529,7 @@ export default function Page() {
                     role="tab"
                     aria-selected={isTabActive}
                     onClick={() => setActiveTabId(tab.id)}
-                    className="flex-1 text-left px-4 py-2.5 text-xs font-mono truncate cursor-pointer focus:outline-none"
+                    className="flex-1 text-left px-3 sm:px-4 py-2.5 text-xs font-mono truncate cursor-pointer focus:outline-none"
                   >
                     {tab.name}
                   </button>
@@ -532,10 +538,10 @@ export default function Page() {
                       type="button"
                       aria-label={`Close ${tab.name}`}
                       onClick={(e) => closeTab(e, tab.id)}
-                      className={`mr-2 p-0.5 rounded-md transition-opacity cursor-pointer ${
+                      className={`mr-1.5 p-1.5 rounded-md transition-opacity cursor-pointer ${
                         isTabActive
                           ? "opacity-100 hover:bg-zinc-800"
-                          : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:text-zinc-300"
+                          : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 group-focus-within:opacity-100 hover:text-zinc-300"
                       }`}
                     >
                       <X size={12} />
@@ -549,7 +555,7 @@ export default function Page() {
               type="button"
               aria-label="New terminal tab"
               onClick={addTab}
-              className={`flex items-center justify-center px-4 py-2 transition-colors cursor-pointer ${
+              className={`flex items-center justify-center px-3.5 sm:px-4 py-2 min-h-9 transition-colors cursor-pointer shrink-0 ${
                 themeMode === "dark"
                   ? "hover:bg-zinc-900 text-zinc-500 hover:text-zinc-300"
                   : "hover:bg-zinc-200 text-zinc-500 hover:text-zinc-800"
@@ -560,7 +566,7 @@ export default function Page() {
           </div>
 
           <div
-            className={`flex items-center gap-1 px-3 border-l shrink-0 ${
+            className={`flex items-center gap-1 px-2 sm:px-3 border-l shrink-0 ml-auto sm:ml-0 ${
               themeMode === "dark" ? "border-zinc-800/60" : "border-zinc-200"
             }`}
           >
@@ -572,7 +578,7 @@ export default function Page() {
               <button
                 type="button"
                 onClick={() => handleModeSwitch("individual")}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-mono transition-all duration-200 cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-sm text-xs font-mono transition-all duration-200 cursor-pointer ${
                   mode === "individual"
                     ? themeMode === "dark"
                       ? "bg-zinc-800 text-zinc-200 shadow-sm"
@@ -588,7 +594,7 @@ export default function Page() {
               <button
                 type="button"
                 onClick={() => handleModeSwitch("team")}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-sm text-xs font-mono transition-all duration-200 cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-sm text-xs font-mono transition-all duration-200 cursor-pointer ${
                   mode === "team"
                     ? "bg-emerald-500/20 text-emerald-500 shadow-sm"
                     : themeMode === "dark"
@@ -606,7 +612,7 @@ export default function Page() {
               onClick={() => setShowWallpaperModal(true)}
               aria-label="Terminal Wallpaper"
               title="Terminal Wallpaper"
-              className={`flex items-center gap-1.5 px-3 py-1 ml-2 rounded-sm text-xs font-mono transition-all duration-200 hover:opacity-80 cursor-pointer ${
+              className={`flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 ml-1 sm:ml-2 rounded-sm text-xs font-mono transition-all duration-200 hover:opacity-80 cursor-pointer ${
                 themeMode === "dark"
                   ? "text-zinc-400 hover:text-zinc-200"
                   : "text-zinc-600 hover:text-zinc-900"
@@ -617,7 +623,7 @@ export default function Page() {
           </div>
         </div>
 
-        <div className={`flex-1 relative ${themeMode === "dark" ? "bg-[#0c0c0c]" : "bg-zinc-50"}`}>
+        <div className={`flex-1 min-h-0 relative ${themeMode === "dark" ? "bg-[#0c0c0c]" : "bg-zinc-50"}`}>
           {tabs.map((tab) => (
             <TerminalInstance
               key={tab.id}

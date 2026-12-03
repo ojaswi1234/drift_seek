@@ -129,29 +129,29 @@ export default function TeamRoomModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onCancel} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="team-room-modal-title"
-        className="relative bg-zinc-950 text-zinc-200 border border-zinc-800 rounded-xl p-6 w-full max-w-md shadow-2xl overflow-hidden"
+        className="relative bg-zinc-950 text-zinc-200 border border-zinc-800 rounded-xl p-4 sm:p-6 w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain shadow-2xl"
       >
-        <div className="absolute top-0 left-0 right-0 h-1 bg-linear-to-r from-emerald-500 via-cyan-500 to-blue-500" />
+        <div className="sticky top-0 left-0 right-0 h-1 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 mb-4 bg-linear-to-r from-emerald-500 via-cyan-500 to-blue-500" />
 
-        <div className="flex items-start justify-between mb-2">
+        <div className="flex items-start justify-between gap-2 mb-2">
           <h3
             id="team-room-modal-title"
-            className="text-lg font-mono text-zinc-200 flex items-center gap-2"
+            className="text-base sm:text-lg font-mono text-zinc-200 flex items-center gap-2 min-w-0"
           >
-            <Users size={18} className="text-emerald-500" />
-            Join Team Room
+            <Users size={18} className="text-emerald-500 shrink-0" />
+            <span>Join Team Room</span>
           </h3>
           <button
             type="button"
             aria-label="Close team room modal"
             onClick={onCancel}
-            className="p-1 text-zinc-500 hover:text-zinc-200 rounded transition-colors cursor-pointer"
+            className="p-2 min-w-9 min-h-9 flex items-center justify-center text-zinc-500 hover:text-zinc-200 rounded transition-colors cursor-pointer shrink-0"
           >
             <X size={16} />
           </button>
@@ -190,9 +190,9 @@ export default function TeamRoomModal({
             {users.map((member) => (
               <li
                 key={member._id || member.userId}
-                className="flex items-center justify-between text-xs text-zinc-300 bg-zinc-900/60 px-3 py-1.5 rounded border border-zinc-800/60"
+                className="flex items-center justify-between gap-2 text-xs text-zinc-300 bg-zinc-900/60 px-3 py-1.5 rounded border border-zinc-800/60 min-w-0"
               >
-                <span>
+                <span className="truncate min-w-0">
                   <span className="font-semibold text-emerald-400">{member.userId}</span> -{" "}
                   <span className="text-cyan-400">{member.role}</span>
                 </span>
@@ -201,7 +201,7 @@ export default function TeamRoomModal({
                     type="button"
                     aria-label={`Remove ${member.userId}`}
                     onClick={() => handleRemoveMember(member._id)}
-                    className="text-zinc-500 hover:text-red-400 transition-colors cursor-pointer"
+                    className="p-1.5 text-zinc-500 hover:text-red-400 transition-colors cursor-pointer shrink-0"
                   >
                     <Trash2 size={12} />
                   </button>
