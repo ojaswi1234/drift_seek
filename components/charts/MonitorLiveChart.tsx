@@ -50,34 +50,34 @@ export interface FullTelemetryPoint {
 
 type SparkHealthState = "healthy" | "degraded" | "down";
 
-interface WaveParams {
-  amp: number;
-  harmonicAmp: number;
-  cycles: number;
-  speed: number; // radians per 16ms frame
-  centerY: number;
+interface EcgParams {
+  beatAmp: number;     // Height multiplier for P-QRS-T complex (0 = flatline)
+  beatDensity: number; // Number of beat cycles across the card width
+  speed: number;       // Cycles advanced per frame (~16ms)
+  noiseAmp: number;    // Baseline tremor jitter during latency spike
+  centerY: number;     // Isoelectric baseline vertical position
 }
 
-const STATE_WAVE_PARAMS: Record<SparkHealthState, WaveParams> = {
+const STATE_ECG_PARAMS: Record<SparkHealthState, EcgParams> = {
   healthy: {
-    amp: 7.5,
-    harmonicAmp: 1.8,
-    cycles: Math.PI * 4.5,
-    speed: 0.065,
-    centerY: 20,
+    beatAmp: 1.0,
+    beatDensity: 1.65,
+    speed: 0.0085,
+    noiseAmp: 0.15,
+    centerY: 26,
   },
   degraded: {
-    amp: 13.5,
-    harmonicAmp: 4.0,
-    cycles: Math.PI * 7.5,
-    speed: 0.135,
-    centerY: 19,
+    beatAmp: 1.18,
+    beatDensity: 2.9,
+    speed: 0.022,
+    noiseAmp: 1.6,
+    centerY: 26,
   },
   down: {
-    amp: 1.2,
-    harmonicAmp: 0.6,
-    cycles: Math.PI * 6,
-    speed: 0.04,
+    beatAmp: 0,
+    beatDensity: 1.65,
+    speed: 0.006,
+    noiseAmp: 0,
     centerY: 28,
   },
 };
@@ -88,14 +88,32 @@ function resolveAnime(): typeof anime {
   return wrapped?.default || anime;
 }
 
-function buildFlowingWavePaths(
+/**
+ * Evaluates a realistic P-QRS-T cardiac waveform vertical offset (negative = upward spike)
+ * over normalized beat phase u in [0, 1).
+ */
+function evalPQRST(u: number): number {
+  const g = (center: number, width: number, height: number) => {
+    const d = (u - center) / width;
+    return height * Math.exp(-(d * d));
+  };
+  // P wave (+up), Q dip (-down), tall sharp R spike (+up), S dip (-down), T recovery wave (+up)
+  return (
+    g(0.18, 0.032, -2.6) +
+    g(0.28, 0.012, 4.2) +
+    g(0.32, 0.014, -20.5) +
+    g(0.36, 0.013, 6.8) +
+    g(0.54, 0.048, -4.4)
+  );
+}
+
+function buildEcgWavePaths(
   width: number,
   height: number,
-  phase: number,
-  params: WaveParams,
-  isDown: boolean
+  phaseCycles: number,
+  params: EcgParams
 ): { lineD: string; areaD: string; lastX: number; lastY: number } {
-  const numPts = 36;
+  const numPts = 76;
   const xStart = 2;
   const xEnd = width - 6;
   const spanX = xEnd - xStart;
@@ -104,36 +122,26 @@ function buildFlowingWavePaths(
   for (let i = 0; i < numPts; i++) {
     const t = i / (numPts - 1);
     const x = xStart + t * spanX;
-    let offsetY = 0;
+    // Waveform scrolls steadily right-to-left like a real streaming cardiac telemetry monitor
+    const rawPhase = t * params.beatDensity + phaseCycles;
+    const u = ((rawPhase % 1) + 1) % 1;
 
-    if (isDown) {
-      // Flatline with sharp periodic fault blips traveling cleanly
-      const faultPos = ((t * 2 + phase / (Math.PI * 2)) % 1 + 1) % 1;
-      const blip = faultPos > 0.45 && faultPos < 0.55 ? -9 * Math.sin(((faultPos - 0.45) / 0.1) * Math.PI) : 0;
-      offsetY = blip + Math.sin(t * params.cycles - phase) * params.amp;
-    } else {
-      const wave1 = Math.sin(t * params.cycles - phase) * params.amp;
-      const wave2 = Math.cos(t * params.cycles * 0.6 + phase * 1.4) * params.harmonicAmp;
-      // Subtle bell taper at the far left edge, flowing cleanly into the live right beacon
-      const edgeScale = 0.55 + 0.45 * Math.sin(t * Math.PI * 0.85 + 0.25);
-      offsetY = (wave1 + wave2) * edgeScale;
-    }
+    const ecgOffset = evalPQRST(u) * params.beatAmp;
+    const jitter =
+      params.noiseAmp > 0
+        ? (Math.sin(t * 48 + phaseCycles * 24) + Math.cos(t * 73 - phaseCycles * 18)) *
+          0.5 *
+          params.noiseAmp
+        : 0;
 
-    const y = Math.min(height - 3, Math.max(3, params.centerY + offsetY));
+    const y = Math.min(height - 3, Math.max(3, params.centerY + ecgOffset + jitter));
     pts.push({ x, y });
   }
 
-  let lineD = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const curr = pts[i];
-    const next = pts[i + 1];
-    const midX = ((curr.x + next.x) / 2).toFixed(1);
-    const midY = ((curr.y + next.y) / 2).toFixed(1);
-    lineD += ` Q ${curr.x.toFixed(1)},${curr.y.toFixed(1)} ${midX},${midY}`;
-  }
+  const lineD = pts
+    .map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+    .join(" ");
   const last = pts[pts.length - 1];
-  lineD += ` L ${last.x.toFixed(1)},${last.y.toFixed(1)}`;
-
   const areaD = `${lineD} L ${last.x.toFixed(1)},${height} L ${pts[0].x.toFixed(1)},${height} Z`;
   return { lineD, areaD, lastX: last.x, lastY: last.y };
 }
@@ -194,38 +202,31 @@ export function MonitorSparkline({
     return isLatencySpike ? "degraded" : "healthy";
   }, [isError, status, latest?.status, latest?.mode, effectiveLatency, points]);
 
-  // Persistent animation state refs so telemetry updates smoothly morph wave without resetting phase
-  const phaseRef = useRef(0);
-  const currentParamsRef = useRef<WaveParams>({ ...STATE_WAVE_PARAMS.healthy });
+  const phaseCyclesRef = useRef(0);
+  const currentParamsRef = useRef<EcgParams>({ ...STATE_ECG_PARAMS.healthy });
   const healthStateRef = useRef<SparkHealthState>(healthState);
 
   const initialPaths = useMemo(
-    () =>
-      buildFlowingWavePaths(
-        width,
-        height,
-        0,
-        STATE_WAVE_PARAMS[healthState],
-        healthState === "down"
-      ),
+    () => buildEcgWavePaths(width, height, 0, STATE_ECG_PARAMS[healthState]),
     [healthState]
   );
 
-  // Morph wave shape parameters seamlessly using anime.js whenever healthState changes
+  // Morph ECG rhythm, beat height & speed smoothly with anime.js when monitor state shifts
   useEffect(() => {
     healthStateRef.current = healthState;
     const animeFn = resolveAnime();
     const paramsObj = currentParamsRef.current;
-    const target = STATE_WAVE_PARAMS[healthState];
+    const target = STATE_ECG_PARAMS[healthState];
     animeFn.remove(paramsObj);
+
     const morphAnim = animeFn({
       targets: paramsObj,
-      amp: target.amp,
-      harmonicAmp: target.harmonicAmp,
-      cycles: target.cycles,
+      beatAmp: target.beatAmp,
+      beatDensity: target.beatDensity,
       speed: target.speed,
+      noiseAmp: target.noiseAmp,
       centerY: target.centerY,
-      duration: 600,
+      duration: 500,
       easing: "easeOutCubic",
     });
 
@@ -238,9 +239,9 @@ export function MonitorSparkline({
       extraAnims.push(
         animeFn({
           targets: ringEl,
-          r: healthState === "down" ? [2.8, 8.5] : healthState === "degraded" ? [2.6, 7.2] : [2.4, 5.8],
-          opacity: healthState === "down" ? [0.95, 0] : [0.8, 0],
-          duration: healthState === "down" ? 650 : healthState === "degraded" ? 900 : 1800,
+          r: healthState === "down" ? [2.8, 8.5] : healthState === "degraded" ? [2.6, 7.2] : [2.4, 6],
+          opacity: healthState === "down" ? [0.95, 0] : [0.85, 0],
+          duration: healthState === "down" ? 600 : healthState === "degraded" ? 650 : 1200,
           easing: "easeOutExpo",
           loop: true,
         })
@@ -253,8 +254,8 @@ export function MonitorSparkline({
         extraAnims.push(
           animeFn({
             targets: waveEl,
-            opacity: [1, 0.35, 1],
-            duration: 650,
+            opacity: [1, 0.28, 1],
+            duration: 600,
             easing: "easeInOutQuad",
             loop: true,
           })
@@ -271,7 +272,7 @@ export function MonitorSparkline({
     };
   }, [healthState]);
 
-  // Always-running continuous anime.js loop flowing like water/ray independently of ping interval
+  // Continuous 60fps anime.js ECG strip chart animation (independent of ping frequency)
   useEffect(() => {
     const waveEl = wavePathRef.current;
     if (!waveEl) return;
@@ -289,15 +290,9 @@ export function MonitorSparkline({
         const w = wavePathRef.current;
         if (!w) return;
         const params = currentParamsRef.current;
-        phaseRef.current = (phaseRef.current + params.speed) % (Math.PI * 200);
+        phaseCyclesRef.current = (phaseCyclesRef.current + params.speed) % 1000;
 
-        const next = buildFlowingWavePaths(
-          width,
-          height,
-          phaseRef.current,
-          params,
-          healthStateRef.current === "down"
-        );
+        const next = buildEcgWavePaths(width, height, phaseCyclesRef.current, params);
         w.setAttribute("d", next.lineD);
         if (areaPathRef.current) areaPathRef.current.setAttribute("d", next.areaD);
         if (beaconDotRef.current) {
@@ -307,11 +302,6 @@ export function MonitorSparkline({
         if (beaconRingRef.current) {
           beaconRingRef.current.setAttribute("cx", next.lastX.toFixed(1));
           beaconRingRef.current.setAttribute("cy", next.lastY.toFixed(1));
-        }
-        if (rayGradRef.current) {
-          const sweep = ((phaseRef.current * 14) % 160) - 50;
-          rayGradRef.current.setAttribute("x1", `${sweep.toFixed(0)}%`);
-          rayGradRef.current.setAttribute("x2", `${(sweep + 75).toFixed(0)}%`);
         }
       },
     });
@@ -329,7 +319,7 @@ export function MonitorSparkline({
           crest: "#fca5a5",
           boxClass: "bg-red-50/75 border-red-200",
           badgeClass: "bg-red-100 text-red-700",
-          badgeText: "DOWN",
+          badgeText: "FLATLINE",
         }
       : healthState === "degraded"
         ? {
@@ -344,7 +334,7 @@ export function MonitorSparkline({
             crest: "#a7f3d0",
             boxClass: "bg-emerald-50/35 border-emerald-100",
             badgeClass: "bg-emerald-100/80 text-emerald-700",
-            badgeText: "LIVE",
+            badgeText: "PULSE",
           };
 
   return (
@@ -352,24 +342,24 @@ export function MonitorSparkline({
       className={`flex items-center justify-between gap-2 border rounded px-2 py-1.5 transition-colors duration-300 ${theme.boxClass}`}
       title={
         points.length > 0
-          ? `State: ${theme.badgeText} • Last ${points.length} checks • Latest: ${effectiveLatency}ms`
-          : `State: ${theme.badgeText} • Continuous telemetry ray`
+          ? `ECG State: ${theme.badgeText} • Last ${points.length} checks • Latest: ${effectiveLatency}ms`
+          : `ECG State: ${theme.badgeText} • Continuous live monitor`
       }
     >
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="w-full h-10 overflow-hidden"
-        aria-label="Live monitor flowing wave sparkline"
+        aria-label="Live monitor ECG telemetry sparkline"
       >
         <defs>
           <linearGradient id={`area-${safeId}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor={theme.stroke} stopOpacity="0.28" />
-            <stop offset="100%" stopColor={theme.stroke} stopOpacity="0.02" />
+            <stop offset="0%" stopColor={theme.stroke} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={theme.stroke} stopOpacity="0.01" />
           </linearGradient>
-          <linearGradient ref={rayGradRef} id={`ray-${safeId}`} x1="0%" y1="0%" x2="75%" y2="0%">
-            <stop offset="0%" stopColor={theme.stroke} />
-            <stop offset="50%" stopColor={theme.crest} />
-            <stop offset="100%" stopColor={theme.stroke} />
+          <linearGradient ref={rayGradRef} id={`ray-${safeId}`} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={theme.stroke} stopOpacity="0.25" />
+            <stop offset="70%" stopColor={theme.stroke} stopOpacity="0.95" />
+            <stop offset="100%" stopColor={theme.crest} stopOpacity="1" />
           </linearGradient>
         </defs>
         <path ref={areaPathRef} d={initialPaths.areaD} fill={`url(#area-${safeId})`} />
@@ -378,7 +368,7 @@ export function MonitorSparkline({
           d={initialPaths.lineD}
           fill="none"
           stroke={healthState === "down" ? theme.stroke : `url(#ray-${safeId})`}
-          strokeWidth={healthState === "degraded" ? "2.4" : "2.1"}
+          strokeWidth={healthState === "degraded" ? "2.1" : "1.9"}
           strokeLinecap="round"
           strokeLinejoin="round"
           strokeDasharray={healthState === "down" ? "6 4" : undefined}
@@ -389,13 +379,13 @@ export function MonitorSparkline({
           cy={initialPaths.lastY}
           r={2.8}
           fill={theme.stroke}
-          opacity="0.75"
+          opacity="0.8"
         />
         <circle
           ref={beaconDotRef}
           cx={initialPaths.lastX}
           cy={initialPaths.lastY}
-          r={2.6}
+          r={2.5}
           fill={theme.stroke}
         />
       </svg>
