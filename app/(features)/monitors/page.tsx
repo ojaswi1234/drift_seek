@@ -92,6 +92,43 @@ interface ReadinessReport {
   };
 }
 
+function mergeLiveMetricIntoServer(
+  server: any,
+  data: {
+    status: MonitorSocketPayload["status"];
+    latency: number;
+    ttfbMs?: number;
+    cacheStatus?: string;
+    reason: string;
+    lastChecked: string;
+  }
+) {
+  const sampleStatus: "up" | "down" =
+    data.status === "down" || data.status === "offline" || data.status === "error"
+      ? "down"
+      : "up";
+
+  return {
+    ...server,
+    status: data.status,
+    latency: data.latency,
+    ttfbMs: data.ttfbMs ?? server.ttfbMs,
+    cacheStatus: data.cacheStatus ?? server.cacheStatus,
+    reason: data.reason,
+    lastChecked: data.lastChecked,
+    recentSamples: [
+      ...(Array.isArray(server.recentSamples) ? server.recentSamples : []),
+      {
+        timestamp: data.lastChecked || new Date().toISOString(),
+        latencyMs: Number(data.latency || 0),
+        ttfbMs: Number(data.ttfbMs || data.latency || 0),
+        status: sampleStatus,
+        mode: server.mode || "baseline",
+      },
+    ].slice(-15),
+  };
+}
+
 export default function Page() {
   const router = useRouter();
   const [website, setWebsite] = useState<any[]>([]);
@@ -102,6 +139,9 @@ export default function Page() {
   const socketRef = useRef<Socket | null>(null);
 
   const [isSurgeModalOpen, setIsSurgeModalOpen] = useState(false);
+  const [surgeModalTab, setSurgeModalTab] = useState<
+    "telemetry" | "config" | "readiness" | "timeline"
+  >("telemetry");
   const [selectedMonitor, setSelectedMonitor] = useState<{
     id: string;
     name?: string;
@@ -223,17 +263,7 @@ export default function Page() {
       if (!data?.id) return;
       setWebsite((prev: any[]) =>
         prev.map((server) =>
-          server._id === data.id
-            ? {
-                ...server,
-                status: data.status,
-                latency: data.latency,
-                ttfbMs: data.ttfbMs ?? server.ttfbMs,
-                cacheStatus: data.cacheStatus ?? server.cacheStatus,
-                reason: data.reason,
-                lastChecked: data.lastChecked,
-              }
-            : server
+          server._id === data.id ? mergeLiveMetricIntoServer(server, data) : server
         )
       );
     };
@@ -293,8 +323,12 @@ export default function Page() {
     };
   }, [status]);
 
-  const handleOpenSurgeModal = (monitor: { id: string; name?: string; url: string }) => {
+  const handleOpenSurgeModal = (
+    monitor: { id: string; name?: string; url: string },
+    initialTab: "telemetry" | "config" | "readiness" | "timeline" = "telemetry"
+  ) => {
     setSelectedMonitor(monitor);
+    setSurgeModalTab(initialTab);
     setIsSurgeModalOpen(true);
   };
 
@@ -351,17 +385,7 @@ export default function Page() {
     if (data?.monitor) {
       setWebsite((prev) =>
         prev.map((server) =>
-          server._id === monitorId
-            ? {
-                ...server,
-                status: data.monitor.status,
-                latency: data.monitor.latency,
-                ttfbMs: data.monitor.ttfbMs ?? server.ttfbMs,
-                cacheStatus: data.monitor.cacheStatus ?? server.cacheStatus,
-                reason: data.monitor.reason,
-                lastChecked: data.monitor.lastChecked,
-              }
-            : server
+          server._id === monitorId ? mergeLiveMetricIntoServer(server, data.monitor) : server
         )
       );
     }
@@ -628,6 +652,7 @@ export default function Page() {
                       actionOnlyOnScheduledDays={server.actionOnlyOnScheduledDays}
                       scheduledEventCount={server.scheduledEventCount}
                       lastChecked={server.lastChecked}
+                      recentSamples={server.recentSamples}
                       onCheck={handleTriggerCheck}
                       onDelete={(deletedId) =>
                         setWebsite((prev) => prev.filter((s) => s._id !== deletedId))
@@ -747,6 +772,7 @@ export default function Page() {
           isOpen={isSurgeModalOpen}
           onClose={handleCloseSurgeModal}
           monitor={selectedMonitor}
+          initialTab={surgeModalTab}
           onSaveConfig={handleSaveSurgeConfig}
           onGenerateReport={handleGenerateReadinessReport}
           onTriggerCheck={handleTriggerCheck}

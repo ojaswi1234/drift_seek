@@ -16,7 +16,12 @@ import {
   Trash2,
   Plus,
   ChevronDown,
+  Activity,
 } from "lucide-react";
+import {
+  FullTelemetryPoint,
+  MonitorTelemetryChart,
+} from "@/components/charts/MonitorLiveChart";
 
 interface Event {
   id: string;
@@ -97,9 +102,23 @@ interface SurgePredictionModalProps {
   isOpen: boolean;
   onClose: () => void;
   monitor: Monitor | null;
+  initialTab?: "telemetry" | "config" | "readiness" | "timeline";
   onSaveConfig: (monitorId: string, config: Partial<SurgeConfig>) => Promise<void>;
   onGenerateReport: (monitorId: string) => Promise<ReadinessReport | null>;
   onTriggerCheck: (monitorId: string) => Promise<void>;
+}
+
+interface LiveTelemetryState {
+  source: string;
+  summary: {
+    sampleCount: number;
+    avgLatencyMs: number;
+    avgTtfbMs: number;
+    p95Ms: number;
+    uptimePercent: number;
+    latest: FullTelemetryPoint | null;
+  };
+  series: FullTelemetryPoint[];
 }
 
 const EVENT_TYPES = [
@@ -171,14 +190,19 @@ export default function SurgePredictionModal({
   isOpen,
   onClose,
   monitor,
+  initialTab = "telemetry",
   onSaveConfig,
   onGenerateReport,
   onTriggerCheck,
 }: SurgePredictionModalProps) {
-  const [activeTab, setActiveTab] = useState<"config" | "readiness" | "timeline">("config");
+  const [activeTab, setActiveTab] = useState<"telemetry" | "config" | "readiness" | "timeline">(
+    initialTab
+  );
   const [config, setConfig] = useState<SurgeConfig>(() => createDefaultConfig(monitor));
   const [report, setReport] = useState<ReadinessReport | null>(null);
   const [telemetryPreview, setTelemetryPreview] = useState<TelemetrySummary | null>(null);
+  const [liveTelemetry, setLiveTelemetry] = useState<LiveTelemetryState | null>(null);
+  const [isLoadingTelemetry, setIsLoadingTelemetry] = useState(false);
   const [integrations, setIntegrations] = useState<{
     blackboxConfigured: boolean;
     prometheusConfigured: boolean;
@@ -266,12 +290,36 @@ export default function SurgePredictionModal({
     [monitor]
   );
 
+  const loadTelemetry = useCallback(
+    async (signal?: AbortSignal, silent = false) => {
+      if (!monitor) return;
+      if (!silent) setIsLoadingTelemetry(true);
+      try {
+        const res = await fetch(`/api/monitor/${monitor.id}/telemetry?limit=60`, {
+          cache: "no-store",
+          signal,
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as LiveTelemetryState;
+        setLiveTelemetry(data);
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          console.warn("Failed to load live telemetry:", err);
+        }
+      } finally {
+        if (!silent) setIsLoadingTelemetry(false);
+      }
+    },
+    [monitor]
+  );
+
   useEffect(() => {
     if (!isOpen || !monitor) {
       setReport(null);
+      setLiveTelemetry(null);
       setError(null);
       setSuccess(null);
-      setActiveTab("config");
+      setActiveTab(initialTab);
       setExpandedEvents(new Set());
       return;
     }
@@ -279,15 +327,25 @@ export default function SurgePredictionModal({
     setConfig(createDefaultConfig(monitor));
     setReport(null);
     setTelemetryPreview(null);
+    setLiveTelemetry(null);
     setError(null);
     setSuccess(null);
-    setActiveTab("config");
+    setActiveTab(initialTab);
     setExpandedEvents(new Set());
 
     const controller = new AbortController();
     loadConfig(controller.signal);
+    loadTelemetry(controller.signal);
     return () => controller.abort();
-  }, [monitor, isOpen, loadConfig]);
+  }, [monitor, isOpen, initialTab, loadConfig, loadTelemetry]);
+
+  useEffect(() => {
+    if (!isOpen || !monitor || activeTab !== "telemetry") return;
+    const timer = window.setInterval(() => {
+      loadTelemetry(undefined, true);
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [isOpen, monitor, activeTab, loadTelemetry]);
 
   const handleSaveConfig = async (closeAfterSave = false) => {
     if (!monitor) return;
@@ -358,7 +416,7 @@ export default function SurgePredictionModal({
     try {
       await onTriggerCheck(monitor.id);
       showSuccess("Manual check completed!");
-      await loadConfig();
+      await Promise.all([loadConfig(), loadTelemetry()]);
     } catch (err: any) {
       setError(err?.message || "Failed to trigger check");
     } finally {
@@ -437,8 +495,9 @@ export default function SurgePredictionModal({
           </button>
         </div>
 
-        <div role="tablist" aria-label="Surge prediction views" className="flex border-b border-gray-100 shrink-0">
+        <div role="tablist" aria-label="Surge prediction views" className="flex border-b border-gray-100 shrink-0 overflow-x-auto">
           {[
+            { id: "telemetry", label: "Live Telemetry", icon: Activity },
             { id: "config", label: "Configuration", icon: Shield },
             { id: "readiness", label: "Readiness Report", icon: FileText },
             { id: "timeline", label: "Event Timeline", icon: Calendar },
@@ -448,8 +507,10 @@ export default function SurgePredictionModal({
               type="button"
               role="tab"
               aria-selected={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id as "config" | "readiness" | "timeline")}
-              className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium transition-colors cursor-pointer ${
+              onClick={() =>
+                setActiveTab(tab.id as "telemetry" | "config" | "readiness" | "timeline")
+              }
+              className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 activeTab === tab.id
                   ? "text-black border-b-2 border-black"
                   : "text-gray-500 hover:text-gray-700 hover:bg-gray-50"
@@ -472,6 +533,83 @@ export default function SurgePredictionModal({
             <div className="mb-4 p-3 bg-green-50 text-green-600 rounded-lg border border-green-200 text-sm flex items-center gap-2">
               <CheckCircle size={16} className="shrink-0" />
               <span>{success}</span>
+            </div>
+          )}
+
+          {activeTab === "telemetry" && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-orbitron font-bold text-lg text-black flex items-center gap-2">
+                    <Activity className="text-emerald-600" size={20} />
+                    24/7 Live Probe Telemetry
+                  </h3>
+                  <p className="text-xs text-gray-500 font-mono mt-0.5">
+                    Auto-refreshes every 15s while open • Red dots mark failed checks
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => loadTelemetry()}
+                    disabled={isLoadingTelemetry}
+                    className="px-3 py-1.5 bg-white border border-gray-200 text-black text-xs font-mono uppercase rounded-lg hover:bg-gray-50 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw size={13} className={isLoadingTelemetry ? "animate-spin" : ""} />
+                    Sync
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleTriggerCheck}
+                    disabled={isTriggeringCheck}
+                    className="px-3 py-1.5 bg-black text-white text-xs font-mono uppercase rounded-lg hover:bg-zinc-800 disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw size={13} className={isTriggeringCheck ? "animate-spin" : ""} />
+                    {isTriggeringCheck ? "Pinging..." : "Ping Now"}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+                  <p className="text-[10px] font-mono uppercase text-gray-500">Latest Latency</p>
+                  <p className="text-xl font-orbitron font-bold text-gray-900 mt-1">
+                    {liveTelemetry?.summary?.latest
+                      ? `${liveTelemetry.summary.latest.latencyMs}ms`
+                      : "--"}
+                  </p>
+                </div>
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+                  <p className="text-[10px] font-mono uppercase text-gray-500">Avg Server TTFB</p>
+                  <p className="text-xl font-orbitron font-bold text-blue-700 mt-1">
+                    {liveTelemetry?.summary?.avgTtfbMs
+                      ? `${liveTelemetry.summary.avgTtfbMs}ms`
+                      : "--"}
+                  </p>
+                </div>
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+                  <p className="text-[10px] font-mono uppercase text-gray-500">P95 Latency</p>
+                  <p className="text-xl font-orbitron font-bold text-orange-600 mt-1">
+                    {liveTelemetry?.summary?.p95Ms ? `${liveTelemetry.summary.p95Ms}ms` : "--"}
+                  </p>
+                </div>
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3">
+                  <p className="text-[10px] font-mono uppercase text-gray-500">
+                    Uptime ({liveTelemetry?.summary?.sampleCount ?? 0} checks)
+                  </p>
+                  <p className="text-xl font-orbitron font-bold text-emerald-600 mt-1">
+                    {liveTelemetry?.summary
+                      ? `${liveTelemetry.summary.uptimePercent}%`
+                      : "--"}
+                  </p>
+                </div>
+              </div>
+
+              <MonitorTelemetryChart
+                series={liveTelemetry?.series || []}
+                p95Ms={liveTelemetry?.summary?.p95Ms || 0}
+                source={liveTelemetry?.source || "mongodb-history"}
+              />
             </div>
           )}
 

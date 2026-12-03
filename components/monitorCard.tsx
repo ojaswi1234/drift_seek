@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Activity, Globe, Clock, Trash2, PlayCircle, AlertTriangle, Zap } from 'lucide-react';
+import { MonitorSparkline, SparklinePoint } from '@/components/charts/MonitorLiveChart';
 
 interface MonitorCardProps {
   id: string;
@@ -13,9 +14,13 @@ interface MonitorCardProps {
   actionOnlyOnScheduledDays?: boolean;
   scheduledEventCount?: number;
   lastChecked?: string;
+  recentSamples?: SparklinePoint[];
   onDelete?: (id: string) => void;
   onCheck?: (id: string) => void | Promise<void>;
-  onOpenSurgeModal?: (monitor: { id: string; name?: string; url: string }) => void;
+  onOpenSurgeModal?: (
+    monitor: { id: string; name?: string; url: string },
+    initialTab?: 'telemetry' | 'config' | 'readiness' | 'timeline'
+  ) => void;
 }
 
 function getSafeHttpHref(rawUrl: string): string | null {
@@ -49,6 +54,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
   actionOnlyOnScheduledDays,
   scheduledEventCount,
   lastChecked,
+  recentSamples,
   onDelete,
   onCheck,
   onOpenSurgeModal,
@@ -112,7 +118,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
     ) {
       return;
     }
-    onOpenSurgeModal?.({ id, name, url });
+    onOpenSurgeModal?.({ id, name, url }, 'telemetry');
   };
 
   return (
@@ -207,6 +213,10 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
         </div>
       </div>
 
+      <div className="mb-3">
+        <MonitorSparkline samples={recentSamples} isError={isError} />
+      </div>
+
       <div className="flex items-center justify-between pt-2 border-t border-gray-100">
         <div className="flex items-center gap-2">
           <button
@@ -226,7 +236,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onOpenSurgeModal?.({ id, name, url });
+              onOpenSurgeModal?.({ id, name, url }, 'config');
             }}
             className="p-2 text-gray-500 hover:text-black hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
             title="Surge Prediction & Readiness"
@@ -253,7 +263,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onOpenSurgeModal?.({ id, name, url });
+            onOpenSurgeModal?.({ id, name, url }, 'config');
           }}
           className="text-[10px] text-gray-500 hover:text-black font-mono uppercase tracking-wider cursor-pointer"
         >
