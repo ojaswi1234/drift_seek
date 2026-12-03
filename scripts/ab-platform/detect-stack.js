@@ -62,23 +62,60 @@ function detectDbServices(dir, composeContent) {
   };
 }
 
-function resolveAppDir(repoDir) {
-  const rootHasCode =
-    fileExists(path.join(repoDir, 'Dockerfile')) ||
-    fileExists(path.join(repoDir, 'package.json')) ||
-    fileExists(path.join(repoDir, 'requirements.txt')) ||
-    fileExists(path.join(repoDir, 'pyproject.toml')) ||
-    fileExists(path.join(repoDir, 'go.mod')) ||
-    fileExists(path.join(repoDir, 'Cargo.toml')) ||
-    fileExists(path.join(repoDir, 'pom.xml')) ||
-    fileExists(path.join(repoDir, 'build.gradle')) ||
-    fileExists(path.join(repoDir, 'build.gradle.kts'));
+function dirHasManifest(dir) {
+  return (
+    fileExists(path.join(dir, 'Dockerfile')) ||
+    fileExists(path.join(dir, 'package.json')) ||
+    fileExists(path.join(dir, 'pubspec.yaml')) ||
+    fileExists(path.join(dir, 'requirements.txt')) ||
+    fileExists(path.join(dir, 'pyproject.toml')) ||
+    fileExists(path.join(dir, 'go.mod')) ||
+    fileExists(path.join(dir, 'Cargo.toml')) ||
+    fileExists(path.join(dir, 'pom.xml')) ||
+    fileExists(path.join(dir, 'build.gradle')) ||
+    fileExists(path.join(dir, 'build.gradle.kts'))
+  );
+}
 
-  if (rootHasCode) {
+function resolveAppDir(repoDir, preferredPlatform = 'auto') {
+  if (preferredPlatform === 'web-frontend') {
+    for (const sub of ['client', 'frontend', 'web', 'apps/web', 'packages/web']) {
+      const candidate = path.join(repoDir, sub);
+      if (dirExists(candidate) && dirHasManifest(candidate)) {
+        return { appDir: candidate, relDir: sub };
+      }
+    }
+  } else if (preferredPlatform === 'mobile') {
+    for (const sub of ['mobile', 'apps/mobile', 'packages/mobile']) {
+      const candidate = path.join(repoDir, sub);
+      if (dirExists(candidate) && dirHasManifest(candidate)) {
+        return { appDir: candidate, relDir: sub };
+      }
+    }
+    if (!dirHasManifest(repoDir) && dirExists(path.join(repoDir, 'android')) && dirHasManifest(path.join(repoDir, 'android'))) {
+      return { appDir: path.join(repoDir, 'android'), relDir: 'android' };
+    }
+  } else if (preferredPlatform === 'desktop') {
+    for (const sub of ['desktop', 'electron', 'apps/desktop']) {
+      const candidate = path.join(repoDir, sub);
+      if (dirExists(candidate) && dirHasManifest(candidate)) {
+        return { appDir: candidate, relDir: sub };
+      }
+    }
+  } else if (preferredPlatform === 'web-backend') {
+    for (const sub of ['server', 'backend', 'api', 'services/api', 'packages/api']) {
+      const candidate = path.join(repoDir, sub);
+      if (dirExists(candidate) && dirHasManifest(candidate)) {
+        return { appDir: candidate, relDir: sub };
+      }
+    }
+  }
+
+  if (dirHasManifest(repoDir)) {
     return { appDir: repoDir, relDir: '.' };
   }
 
-  for (const sub of ['server', 'backend', 'api', 'app', 'services/api', 'packages/api']) {
+  for (const sub of ['server', 'backend', 'api', 'app', 'client', 'frontend', 'mobile', 'services/api', 'packages/api']) {
     const candidate = path.join(repoDir, sub);
     if (dirExists(candidate)) {
       return { appDir: candidate, relDir: sub };
@@ -88,7 +125,7 @@ function resolveAppDir(repoDir) {
   return { appDir: repoDir, relDir: '.' };
 }
 
-function detectNodeConfig(appDir, relDir, portOverride) {
+function detectNodeConfig(appDir, relDir, portOverride, preferredPlatform = 'auto') {
   const pkg = readJsonSafe(path.join(appDir, 'package.json'));
   if (!pkg) return null;
 
@@ -114,6 +151,66 @@ function detectNodeConfig(appDir, relDir, portOverride) {
           : 'npm install --legacy-peer-deps';
 
   const runPrefix = pm === 'npm' ? 'npm run' : pm;
+
+  // Allow explicit platform selection to target web-frontend or web-backend in hybrid/desktop repos
+  if (preferredPlatform !== 'web-frontend' && preferredPlatform !== 'web-backend') {
+    // Detect Mobile Cross-Platform (Expo / React Native) & Desktop (Electron / Tauri) BEFORE web servers
+    if (deps.expo) {
+      return {
+        stack: `mobile-expo (${pm})`,
+        platform: 'mobile',
+        benchmarkMode: 'artifact',
+        image: 'node:22-alpine',
+        port: 0,
+        buildCmd: `${installCmd} && npx expo export --platform android --output-dir dist`,
+        startCmd: '',
+        artifactDirs: ['dist'],
+      };
+    }
+
+    if (deps['react-native']) {
+      return {
+        stack: `mobile-react-native (${pm})`,
+        platform: 'mobile',
+        benchmarkMode: 'artifact',
+        image: 'node:22-alpine',
+        port: 0,
+        buildCmd: `${installCmd} && mkdir -p dist && (npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output dist/index.android.bundle --assets-dest dist || ${runPrefix} build --if-present || true)`,
+        startCmd: scripts.test ? `${pm} test -- --watchAll=false || true` : '',
+        artifactDirs: ['dist', 'android/app/build/outputs'],
+      };
+    }
+
+    if (deps.electron) {
+      return {
+        stack: `desktop-electron (${pm})`,
+        platform: 'desktop',
+        benchmarkMode: 'desktop',
+        image: 'node:22-bookworm-slim',
+        port: 0,
+        buildCmd: `${installCmd}${scripts.build ? ` && ${runPrefix} build` : ''}`,
+        startCmd: scripts.test ? `${pm} test || true` : '',
+        artifactDirs: ['dist', 'out', 'release', 'build'],
+      };
+    }
+
+    if (
+      dirExists(path.join(appDir, 'src-tauri')) ||
+      Boolean(deps['@tauri-apps/api'] || deps['@tauri-apps/cli'])
+    ) {
+      return {
+        stack: `desktop-tauri (${pm})`,
+        platform: 'desktop',
+        benchmarkMode: 'artifact',
+        image: 'node:22-bookworm-slim',
+        port: 0,
+        buildCmd: `${installCmd}${scripts.build ? ` && ${runPrefix} build` : ''}`,
+        startCmd: '',
+        artifactDirs: ['dist', 'build', 'src-tauri/target/release'],
+      };
+    }
+  }
+
   const hasNext = Boolean(deps.next);
   const hasViteOrCra = Boolean(deps.vite || deps['react-scripts']);
   const hasServerFw = Boolean(
@@ -132,6 +229,8 @@ function detectNodeConfig(appDir, relDir, portOverride) {
   if (hasNext) {
     return {
       stack: `node-nextjs (${pm})`,
+      platform: 'web-frontend',
+      benchmarkMode: 'browser',
       image,
       port: defaultPort,
       buildCmd: `${installCmd} && ${runPrefix} build`,
@@ -146,6 +245,8 @@ function detectNodeConfig(appDir, relDir, portOverride) {
     const outDir = dirExists(path.join(appDir, 'build')) || deps['react-scripts'] ? 'build' : 'dist';
     return {
       stack: `node-spa (${pm})`,
+      platform: 'web-frontend',
+      benchmarkMode: 'browser',
       image: 'node:22-alpine',
       port: defaultPort,
       buildCmd: `${installCmd} && ${scripts.build ? `${runPrefix} build` : 'true'} && npm install -g serve`,
@@ -298,11 +399,59 @@ function detectRustConfig(appDir, portOverride) {
   };
 }
 
+function detectFlutterConfig(appDir, preferredPlatform = 'auto', portOverride = null) {
+  const pubspec = readTextSafe(path.join(appDir, 'pubspec.yaml'));
+  if (!pubspec || !/\b(flutter:|sdk:\s*flutter)\b/i.test(pubspec)) return null;
+  const hasTests = dirExists(path.join(appDir, 'test'));
+  const hasWebDir = dirExists(path.join(appDir, 'web'));
+  const hasAndroidDir = dirExists(path.join(appDir, 'android'));
+
+  if (preferredPlatform === 'web-frontend' && hasWebDir) {
+    const port = portOverride || 3000;
+    return {
+      stack: 'mobile-flutter-web',
+      platform: 'web-frontend',
+      benchmarkMode: 'browser',
+      image: 'ghcr.io/cirruslabs/flutter:stable',
+      port,
+      buildCmd: 'flutter pub get && flutter build web --release',
+      startCmd: `python3 -m http.server ${port} --directory build/web`,
+      artifactDirs: ['build/web'],
+    };
+  }
+
+  if ((preferredPlatform === 'mobile' || preferredPlatform === 'auto') && hasAndroidDir) {
+    return {
+      stack: 'mobile-flutter',
+      platform: 'mobile',
+      benchmarkMode: 'artifact',
+      image: 'ghcr.io/cirruslabs/flutter:stable',
+      port: 0,
+      buildCmd: 'flutter pub get && flutter build apk --debug --no-tree-shake-icons',
+      startCmd: hasTests ? 'flutter test' : '',
+      artifactDirs: ['build/app/outputs/flutter-apk', 'build/web', 'build'],
+    };
+  }
+
+  return {
+    stack: 'mobile-flutter',
+    platform: 'mobile',
+    benchmarkMode: 'artifact',
+    image: 'ghcr.io/cirruslabs/flutter:stable',
+    port: 0,
+    buildCmd: 'flutter pub get && flutter build web --release',
+    startCmd: hasTests ? 'flutter test' : '',
+    artifactDirs: ['build/web', 'build'],
+  };
+}
+
 function detectJavaConfig(appDir, portOverride) {
   const port = portOverride || 8080;
   if (fileExists(path.join(appDir, 'pom.xml'))) {
     return {
       stack: 'java-maven',
+      platform: 'web-backend',
+      benchmarkMode: 'http',
       image: 'maven:3.9-eclipse-temurin-21-alpine',
       port,
       buildCmd: 'mvn -B -DskipTests package',
@@ -313,8 +462,33 @@ function detectJavaConfig(appDir, portOverride) {
     fileExists(path.join(appDir, 'build.gradle')) ||
     fileExists(path.join(appDir, 'build.gradle.kts'))
   ) {
+    const gradleBlob = [
+      readTextSafe(path.join(appDir, 'build.gradle')),
+      readTextSafe(path.join(appDir, 'build.gradle.kts')),
+      readTextSafe(path.join(appDir, 'app', 'build.gradle')),
+      readTextSafe(path.join(appDir, 'app', 'build.gradle.kts')),
+    ].join('\n');
+    const isAndroid =
+      /com\.android\.(application|library)/i.test(gradleBlob) ||
+      fileExists(path.join(appDir, 'app', 'src', 'main', 'AndroidManifest.xml'));
+
+    if (isAndroid) {
+      return {
+        stack: 'mobile-android',
+        platform: 'mobile',
+        benchmarkMode: 'artifact',
+        image: 'ghcr.io/cirruslabs/flutter:stable',
+        port: 0,
+        buildCmd: 'chmod +x gradlew 2>/dev/null || true && (./gradlew assembleDebug --no-daemon || gradle assembleDebug --no-daemon)',
+        startCmd: '',
+        artifactDirs: ['app/build/outputs/apk', 'build/outputs/apk'],
+      };
+    }
+
     return {
       stack: 'java-gradle',
+      platform: 'web-backend',
+      benchmarkMode: 'http',
       image: 'gradle:8.10-jdk21-alpine',
       port,
       buildCmd: 'gradle --no-daemon build -x test',
@@ -369,6 +543,15 @@ function parseRepoConfig(repoDir) {
       out.maxMemoryDeltaPercent = Math.max(5, Math.min(200, Number(val)));
     } else if (key === 'max_p99_delta_percent' && Number.isFinite(Number(val))) {
       out.maxP99DeltaPercent = Math.max(1, Math.min(200, Number(val)));
+    } else if (
+      key === 'platform' &&
+      ['auto', 'web-backend', 'web-frontend', 'mobile', 'desktop', 'library'].includes(val)
+    ) {
+      out.platform = val;
+    } else if (key === 'max_artifact_delta_percent' && Number.isFinite(Number(val))) {
+      out.maxArtifactDeltaPercent = Math.max(1, Math.min(200, Number(val)));
+    } else if (key === 'max_lcp_delta_percent' && Number.isFinite(Number(val))) {
+      out.maxLcpDeltaPercent = Math.max(5, Math.min(200, Number(val)));
     }
   }
   return out;
@@ -381,24 +564,32 @@ function detectStack(repoDir, overrides = {}) {
   const repoCfg = parseRepoConfig(repoDir);
   const customBuild = (overrides.buildCommand || repoCfg.buildCommand || '').trim();
   const customStart = (overrides.startCommand || repoCfg.startCommand || '').trim();
+  const preferredPlatform =
+    overrides.platform && overrides.platform !== 'auto'
+      ? String(overrides.platform).trim()
+      : repoCfg.platform && repoCfg.platform !== 'auto'
+        ? repoCfg.platform
+        : 'auto';
   const portOverride = overrides.port
     ? Number(overrides.port)
     : repoCfg.port
       ? Number(repoCfg.port)
       : null;
 
-  // Check for monorepo MERN-style server/client or backend/frontend first
-  let { appDir, relDir } = resolveAppDir(repoDir);
-  if (relDir === '.' && dirExists(path.join(repoDir, 'server')) && dirExists(path.join(repoDir, 'client'))) {
-    appDir = path.join(repoDir, 'server');
-    relDir = 'server';
-  } else if (
-    relDir === '.' &&
-    dirExists(path.join(repoDir, 'backend')) &&
-    dirExists(path.join(repoDir, 'frontend'))
-  ) {
-    appDir = path.join(repoDir, 'backend');
-    relDir = 'backend';
+  // Check folder matching selected platform first (cross-native / monorepos)
+  let { appDir, relDir } = resolveAppDir(repoDir, preferredPlatform);
+  if (preferredPlatform === 'auto') {
+    if (relDir === '.' && dirExists(path.join(repoDir, 'server')) && dirExists(path.join(repoDir, 'client'))) {
+      appDir = path.join(repoDir, 'server');
+      relDir = 'server';
+    } else if (
+      relDir === '.' &&
+      dirExists(path.join(repoDir, 'backend')) &&
+      dirExists(path.join(repoDir, 'frontend'))
+    ) {
+      appDir = path.join(repoDir, 'backend');
+      relDir = 'backend';
+    }
   }
 
   const composeContent =
@@ -415,52 +606,88 @@ function detectStack(repoDir, overrides = {}) {
     dbServices.needsRedis = dbServices.needsRedis || rootDb.needsRedis;
   }
 
-  // Prefer repo Dockerfile if present and user did not pass custom shell commands
+  // Prefer Dockerfile when present unless user chose an explicit non-container target folder (mobile/desktop)
+  const allowRootDockerfile =
+    preferredPlatform === 'auto' ||
+    preferredPlatform === 'web-backend' ||
+    preferredPlatform === 'web-frontend';
   const dockerfilePath = fileExists(path.join(appDir, 'Dockerfile'))
     ? path.join(appDir, 'Dockerfile')
-    : fileExists(path.join(repoDir, 'Dockerfile'))
+    : allowRootDockerfile && fileExists(path.join(repoDir, 'Dockerfile'))
       ? path.join(repoDir, 'Dockerfile')
       : null;
 
   if (dockerfilePath && !customBuild && !customStart) {
     const dfContent = readTextSafe(dockerfilePath);
     const exposedPort = portOverride || parseDockerfilePort(dfContent) || 3000;
+    const cfgPlatform = preferredPlatform !== 'auto' ? preferredPlatform : 'web-backend';
     return {
       mode: 'dockerfile',
       stack: 'dockerfile',
+      platform: cfgPlatform,
+      benchmarkMode:
+        cfgPlatform === 'web-frontend'
+          ? 'browser'
+          : cfgPlatform === 'mobile' || cfgPlatform === 'library'
+            ? 'artifact'
+            : cfgPlatform === 'desktop'
+              ? 'desktop'
+              : 'http',
       dockerfileContext: path.dirname(dockerfilePath),
       relDir: path.relative(repoDir, path.dirname(dockerfilePath)) || '.',
       image: null,
       port: exposedPort,
       buildCmd: '',
       startCmd: '',
+      artifactDirs: [],
       dbServices,
       repoConfig: repoCfg,
     };
   }
 
   const detected =
-    detectNodeConfig(appDir, relDir, portOverride) ||
+    detectFlutterConfig(appDir, preferredPlatform, portOverride) ||
+    detectNodeConfig(appDir, relDir, portOverride, preferredPlatform) ||
     detectPythonConfig(appDir, portOverride) ||
     detectGoConfig(appDir, portOverride) ||
     detectRustConfig(appDir, portOverride) ||
     detectJavaConfig(appDir, portOverride) || {
       stack: 'custom-generic',
+      platform: 'web-backend',
+      benchmarkMode: 'http',
       image: 'node:22-alpine',
       port: portOverride || 3000,
       buildCmd: 'npm install --legacy-peer-deps && npm run build --if-present',
       startCmd: 'npm start',
     };
 
+  const resolvedPlatform =
+    preferredPlatform !== 'auto'
+      ? preferredPlatform
+      : detected.platform || 'web-backend';
+  const resolvedBenchmarkMode =
+    resolvedPlatform === 'library'
+      ? 'artifact'
+      : resolvedPlatform === 'mobile'
+        ? 'artifact'
+        : resolvedPlatform === 'desktop'
+          ? detected.benchmarkMode || 'desktop'
+          : resolvedPlatform === 'web-frontend'
+            ? 'browser'
+            : detected.benchmarkMode || 'http';
+
   return {
     mode: 'runtime',
     stack: detected.stack,
+    platform: resolvedPlatform,
+    benchmarkMode: resolvedBenchmarkMode,
     relDir,
     workDir: appDir,
     image: detected.image,
     port: portOverride || detected.port,
     buildCmd: customBuild || detected.buildCmd,
     startCmd: customStart || detected.startCmd,
+    artifactDirs: detected.artifactDirs || ['dist', 'build'],
     dbServices,
     repoConfig: repoCfg,
   };
@@ -472,6 +699,7 @@ if (require.main === module) {
     buildCommand: process.env.BUILD_COMMAND,
     startCommand: process.env.START_COMMAND,
     port: process.env.APP_PORT ? Number(process.env.APP_PORT) : undefined,
+    platform: process.env.PLATFORM_OVERRIDE || undefined,
   });
   console.log(JSON.stringify(result, null, 2));
 }

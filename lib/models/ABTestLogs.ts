@@ -19,6 +19,12 @@ const MetricSetSchema = new mongoose.Schema(
     bootTimeMs: { type: Number, default: 0 },
     bundleSizeKb: { type: Number, default: 0 },
     tailRatio: { type: Number, default: 0 },
+    lcpMs: { type: Number, default: 0 },
+    fcpMs: { type: Number, default: 0 },
+    cls: { type: Number, default: 0 },
+    tbtMs: { type: Number, default: 0 },
+    jsHeapMb: { type: Number, default: 0 },
+    artifactSizeKb: { type: Number, default: 0 },
   },
   { _id: false }
 );
@@ -35,6 +41,8 @@ const ABTestRunSchema = new mongoose.Schema(
     baselineBranch: { type: String },
     candidateBranch: { type: String },
     detectedStack: { type: String },
+    platform: { type: String },
+    benchmarkMode: { type: String },
     gateMode: {
       type: String,
       enum: ['regression-guard', 'strict-speedup'],

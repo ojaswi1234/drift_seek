@@ -16,6 +16,8 @@ export function flattenABLogs(logs: any[]): ABResultData[] {
           baselineBranch: run.baselineBranch,
           candidateBranch: run.candidateBranch,
           detectedStack: run.detectedStack,
+          platform: run.platform,
+          benchmarkMode: run.benchmarkMode,
           gateMode: run.gateMode,
           testPath: run.testPath,
           failureReason: run.failureReason,

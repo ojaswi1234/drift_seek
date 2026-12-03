@@ -127,6 +127,9 @@ export const triggerABTestSchema = z.object({
     .optional(),
   port: z.number().int().min(1).max(65535).optional(),
   gateMode: z.enum(['regression-guard', 'strict-speedup']).optional(),
+  platform: z
+    .enum(['auto', 'web-backend', 'web-frontend', 'mobile', 'desktop', 'library'])
+    .optional(),
   runtimeEnv: z
     .array(
       z.object({
@@ -177,6 +180,12 @@ const metricSetSchema = z.object({
   bootTimeMs: z.number().finite().min(0).optional(),
   bundleSizeKb: z.number().finite().min(0).optional(),
   tailRatio: z.number().finite().min(0).optional(),
+  lcpMs: z.number().finite().min(0).optional(),
+  fcpMs: z.number().finite().min(0).optional(),
+  cls: z.number().finite().min(0).optional(),
+  tbtMs: z.number().finite().min(0).optional(),
+  jsHeapMb: z.number().finite().min(0).optional(),
+  artifactSizeKb: z.number().finite().min(0).optional(),
 });
 
 export const abTestResultPayloadSchema = z.object({
@@ -191,6 +200,8 @@ export const abTestResultPayloadSchema = z.object({
     baselineBranch: z.string().trim().min(1).max(200),
     candidateBranch: z.string().trim().min(1).max(200),
     detectedStack: z.string().trim().max(100).optional(),
+    platform: z.string().trim().max(64).optional(),
+    benchmarkMode: z.enum(['http', 'browser', 'artifact', 'desktop']).optional(),
     gateMode: z.enum(['regression-guard', 'strict-speedup']).optional(),
     testPath: z.string().trim().max(200).optional(),
     failureReason: z.string().trim().max(500).optional(),

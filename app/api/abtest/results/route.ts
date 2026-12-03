@@ -121,6 +121,8 @@ export async function POST(req: Request) {
             'abTests.$.baselineBranch': testEntry.baselineBranch,
             'abTests.$.candidateBranch': testEntry.candidateBranch,
             'abTests.$.detectedStack': testEntry.detectedStack,
+            'abTests.$.platform': testEntry.platform,
+            'abTests.$.benchmarkMode': testEntry.benchmarkMode,
             'abTests.$.gateMode': testEntry.gateMode,
             'abTests.$.testPath': testEntry.testPath,
             'abTests.$.failureReason': testEntry.failureReason,

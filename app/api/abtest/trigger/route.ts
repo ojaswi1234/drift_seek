@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { githubUrl, branches, buildCommand, startCommand, testPath, port, gateMode, runtimeEnv } =
+    const { githubUrl, branches, buildCommand, startCommand, testPath, port, gateMode, platform, runtimeEnv } =
       validationResult.data;
     const parsedRepo = parseGitHubRepoUrl(githubUrl);
     if (!parsedRepo) {
@@ -152,6 +152,7 @@ export async function POST(req: NextRequest) {
     const [baselineBranch, candidateBranch] = branches;
     const runId = randomUUID();
     const resolvedGateMode = gateMode || 'regression-guard';
+    const resolvedPlatform = platform || 'auto';
     const resolvedTestPath = testPath?.trim() || 'auto';
 
     let hasRuntimeEnv = false;
@@ -193,6 +194,7 @@ export async function POST(req: NextRequest) {
       baselineBranch,
       candidateBranch,
       gateMode: resolvedGateMode,
+      ...(resolvedPlatform !== 'auto' ? { platform: resolvedPlatform } : {}),
       testPath: resolvedTestPath,
       passed: false,
       baselineMetrics: {
@@ -234,6 +236,7 @@ export async function POST(req: NextRequest) {
       candidate_branch: candidateBranch,
       seek_api_url: trustedBaseUrl,
       gate_mode: resolvedGateMode,
+      platform: resolvedPlatform,
       test_path: resolvedTestPath,
       has_runtime_env: hasRuntimeEnv ? 'true' : 'false',
       ...(port ? { app_port: String(port) } : {}),

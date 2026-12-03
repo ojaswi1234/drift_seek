@@ -33,6 +33,12 @@ function getMetrics(res) {
       bootTimeMs: 0,
       bundleSizeKb: 0,
       tailRatio: 0,
+      lcpMs: 0,
+      fcpMs: 0,
+      cls: 0,
+      tbtMs: 0,
+      jsHeapMb: 0,
+      artifactSizeKb: 0,
       totalCompleted: 0,
     };
   }
@@ -87,6 +93,12 @@ function getMetrics(res) {
     bootTimeMs: Number(extra.bootTimeMs ?? 0),
     bundleSizeKb: Number(extra.bundleSizeKb ?? 0),
     tailRatio: p50Latency > 0 ? Number((p99Latency / p50Latency).toFixed(2)) : 0,
+    lcpMs: Number(extra.lcpMs ?? 0),
+    fcpMs: Number(extra.fcpMs ?? 0),
+    cls: Number(extra.cls ?? 0),
+    tbtMs: Number(extra.tbtMs ?? 0),
+    jsHeapMb: Number(extra.jsHeapMb ?? 0),
+    artifactSizeKb: Number(extra.artifactSizeKb ?? 0),
     totalCompleted: totalRequests,
   };
 }
@@ -110,6 +122,12 @@ function toMetricPayload(m) {
     bootTimeMs: m.bootTimeMs,
     bundleSizeKb: m.bundleSizeKb,
     tailRatio: m.tailRatio,
+    lcpMs: m.lcpMs,
+    fcpMs: m.fcpMs,
+    cls: m.cls,
+    tbtMs: m.tbtMs,
+    jsHeapMb: m.jsHeapMb,
+    artifactSizeKb: m.artifactSizeKb,
   };
 }
 
@@ -128,6 +146,8 @@ function buildMarkdownSummary({
   baselineBranch,
   candidateBranch,
   detectedStack,
+  platform,
+  benchmarkMode,
   testPath,
   gateMode,
   failureReason,
@@ -140,30 +160,66 @@ function buildMarkdownSummary({
     `## DriftSeek A/B Benchmark Report — ${badge}`,
     '',
     `- **Branches:** \`${baselineBranch}\` (Baseline) vs \`${candidateBranch}\` (Candidate)`,
-    `- **Stack:** \`${detectedStack || 'auto'}\` | **Endpoint:** \`${testPath || '/'}\` | **Gate:** \`${gateMode}\``,
+    `- **Platform:** \`${platform || 'web-backend'}\` (\`${benchmarkMode || 'http'}\`) | **Stack:** \`${detectedStack || 'auto'}\` | **Target:** \`${testPath || '/'}\` | **Gate:** \`${gateMode}\``,
     '',
     '| Metric | Baseline (A) | Candidate (B) | Delta |',
     '|---|---:|---:|---|',
-    `| Throughput (RPS) | ${baselineMetrics.rps} req/s | ${candidateMetrics.rps} req/s | ${fmtDelta(baselineMetrics.rps, candidateMetrics.rps, ' req/s', false)} |`,
-    `| Avg Latency | ${baselineMetrics.avgLatency} ms | ${candidateMetrics.avgLatency} ms | ${fmtDelta(baselineMetrics.avgLatency, candidateMetrics.avgLatency, ' ms', true)} |`,
-    `| P95 Latency | ${baselineMetrics.p95Latency} ms | ${candidateMetrics.p95Latency} ms | ${fmtDelta(baselineMetrics.p95Latency, candidateMetrics.p95Latency, ' ms', true)} |`,
-    `| P99 Latency | ${baselineMetrics.p99Latency} ms | ${candidateMetrics.p99Latency} ms | ${fmtDelta(baselineMetrics.p99Latency, candidateMetrics.p99Latency, ' ms', true)} |`,
-    `| Tail Ratio (P99/P50) | ${baselineMetrics.tailRatio}x | ${candidateMetrics.tailRatio}x | ${fmtDelta(baselineMetrics.tailRatio, candidateMetrics.tailRatio, 'x', true)} |`,
-    `| Success Rate | ${baselineMetrics.successRate}% | ${candidateMetrics.successRate}% | ${fmtDelta(baselineMetrics.successRate, candidateMetrics.successRate, '%', false)} |`,
-    `| Peak RAM | ${baselineMetrics.peakMemoryMb} MB | ${candidateMetrics.peakMemoryMb} MB | ${fmtDelta(baselineMetrics.peakMemoryMb, candidateMetrics.peakMemoryMb, ' MB', true)} |`,
-    `| Avg CPU | ${baselineMetrics.avgCpuPercent}% | ${candidateMetrics.avgCpuPercent}% | ${fmtDelta(baselineMetrics.avgCpuPercent, candidateMetrics.avgCpuPercent, '%', true)} |`,
-    `| Cold Boot Time | ${baselineMetrics.bootTimeMs} ms | ${candidateMetrics.bootTimeMs} ms | ${fmtDelta(baselineMetrics.bootTimeMs, candidateMetrics.bootTimeMs, ' ms', true)} |`,
   ];
 
-  if (baselineMetrics.bundleSizeKb > 0 || candidateMetrics.bundleSizeKb > 0) {
+  if (benchmarkMode === 'artifact' || benchmarkMode === 'desktop') {
     lines.push(
-      `| JS/CSS Bundle Size | ${baselineMetrics.bundleSizeKb} KB | ${candidateMetrics.bundleSizeKb} KB | ${fmtDelta(baselineMetrics.bundleSizeKb, candidateMetrics.bundleSizeKb, ' KB', true)} |`
+      `| Artifact / Package Size | ${baselineMetrics.artifactSizeKb} KB | ${candidateMetrics.artifactSizeKb} KB | ${fmtDelta(baselineMetrics.artifactSizeKb, candidateMetrics.artifactSizeKb, ' KB', true)} |`,
+      `| Build Time | ${baselineMetrics.buildTimeMs} ms | ${candidateMetrics.buildTimeMs} ms | ${fmtDelta(baselineMetrics.buildTimeMs, candidateMetrics.buildTimeMs, ' ms', true)} |`,
+      `| Peak RAM | ${baselineMetrics.peakMemoryMb} MB | ${candidateMetrics.peakMemoryMb} MB | ${fmtDelta(baselineMetrics.peakMemoryMb, candidateMetrics.peakMemoryMb, ' MB', true)} |`,
+      `| Avg CPU | ${baselineMetrics.avgCpuPercent}% | ${candidateMetrics.avgCpuPercent}% | ${fmtDelta(baselineMetrics.avgCpuPercent, candidateMetrics.avgCpuPercent, '%', true)} |`
     );
-  }
-  if (baselineMetrics.avgBytesPerReq > 0 || candidateMetrics.avgBytesPerReq > 0) {
+    if (baselineMetrics.bootTimeMs > 0 || candidateMetrics.bootTimeMs > 0) {
+      lines.push(
+        `| Cold Launch / Test Run | ${baselineMetrics.bootTimeMs} ms | ${candidateMetrics.bootTimeMs} ms | ${fmtDelta(baselineMetrics.bootTimeMs, candidateMetrics.bootTimeMs, ' ms', true)} |`
+      );
+    }
+    if (baselineMetrics.bundleSizeKb > 0 || candidateMetrics.bundleSizeKb > 0) {
+      lines.push(
+        `| JS/CSS Bundle Size | ${baselineMetrics.bundleSizeKb} KB | ${candidateMetrics.bundleSizeKb} KB | ${fmtDelta(baselineMetrics.bundleSizeKb, candidateMetrics.bundleSizeKb, ' KB', true)} |`
+      );
+    }
+  } else {
     lines.push(
-      `| Payload Size | ${baselineMetrics.avgBytesPerReq} B | ${candidateMetrics.avgBytesPerReq} B | ${candidateMetrics.avgBytesPerReq} B |`
+      `| Throughput (RPS) | ${baselineMetrics.rps} req/s | ${candidateMetrics.rps} req/s | ${fmtDelta(baselineMetrics.rps, candidateMetrics.rps, ' req/s', false)} |`,
+      `| Avg Latency | ${baselineMetrics.avgLatency} ms | ${candidateMetrics.avgLatency} ms | ${fmtDelta(baselineMetrics.avgLatency, candidateMetrics.avgLatency, ' ms', true)} |`,
+      `| P95 Latency | ${baselineMetrics.p95Latency} ms | ${candidateMetrics.p95Latency} ms | ${fmtDelta(baselineMetrics.p95Latency, candidateMetrics.p95Latency, ' ms', true)} |`,
+      `| P99 Latency | ${baselineMetrics.p99Latency} ms | ${candidateMetrics.p99Latency} ms | ${fmtDelta(baselineMetrics.p99Latency, candidateMetrics.p99Latency, ' ms', true)} |`,
+      `| Tail Ratio (P99/P50) | ${baselineMetrics.tailRatio}x | ${candidateMetrics.tailRatio}x | ${fmtDelta(baselineMetrics.tailRatio, candidateMetrics.tailRatio, 'x', true)} |`,
+      `| Success Rate | ${baselineMetrics.successRate}% | ${candidateMetrics.successRate}% | ${fmtDelta(baselineMetrics.successRate, candidateMetrics.successRate, '%', false)} |`,
+      `| Peak RAM | ${baselineMetrics.peakMemoryMb} MB | ${candidateMetrics.peakMemoryMb} MB | ${fmtDelta(baselineMetrics.peakMemoryMb, candidateMetrics.peakMemoryMb, ' MB', true)} |`,
+      `| Avg CPU | ${baselineMetrics.avgCpuPercent}% | ${candidateMetrics.avgCpuPercent}% | ${fmtDelta(baselineMetrics.avgCpuPercent, candidateMetrics.avgCpuPercent, '%', true)} |`,
+      `| Cold Boot Time | ${baselineMetrics.bootTimeMs} ms | ${candidateMetrics.bootTimeMs} ms | ${fmtDelta(baselineMetrics.bootTimeMs, candidateMetrics.bootTimeMs, ' ms', true)} |`
     );
+
+    if (baselineMetrics.lcpMs > 0 || candidateMetrics.lcpMs > 0) {
+      lines.push(
+        `| Web Vitals LCP | ${baselineMetrics.lcpMs} ms | ${candidateMetrics.lcpMs} ms | ${fmtDelta(baselineMetrics.lcpMs, candidateMetrics.lcpMs, ' ms', true)} |`,
+        `| Web Vitals FCP | ${baselineMetrics.fcpMs} ms | ${candidateMetrics.fcpMs} ms | ${fmtDelta(baselineMetrics.fcpMs, candidateMetrics.fcpMs, ' ms', true)} |`,
+        `| Web Vitals CLS | ${baselineMetrics.cls} | ${candidateMetrics.cls} | ${fmtDelta(baselineMetrics.cls, candidateMetrics.cls, '', true)} |`,
+        `| Total Blocking Time (TBT) | ${baselineMetrics.tbtMs} ms | ${candidateMetrics.tbtMs} ms | ${fmtDelta(baselineMetrics.tbtMs, candidateMetrics.tbtMs, ' ms', true)} |`
+      );
+      if (baselineMetrics.jsHeapMb > 0 || candidateMetrics.jsHeapMb > 0) {
+        lines.push(
+          `| Browser JS Heap | ${baselineMetrics.jsHeapMb} MB | ${candidateMetrics.jsHeapMb} MB | ${fmtDelta(baselineMetrics.jsHeapMb, candidateMetrics.jsHeapMb, ' MB', true)} |`
+        );
+      }
+    }
+
+    if (baselineMetrics.bundleSizeKb > 0 || candidateMetrics.bundleSizeKb > 0) {
+      lines.push(
+        `| JS/CSS Bundle Size | ${baselineMetrics.bundleSizeKb} KB | ${candidateMetrics.bundleSizeKb} KB | ${fmtDelta(baselineMetrics.bundleSizeKb, candidateMetrics.bundleSizeKb, ' KB', true)} |`
+      );
+    }
+    if (baselineMetrics.avgBytesPerReq > 0 || candidateMetrics.avgBytesPerReq > 0) {
+      lines.push(
+        `| Payload Size | ${baselineMetrics.avgBytesPerReq} B | ${candidateMetrics.avgBytesPerReq} B | ${candidateMetrics.avgBytesPerReq} B |`
+      );
+    }
   }
 
   if (failureReason) {
@@ -258,6 +314,10 @@ async function main() {
 
   const maxP99Pct = Number(repoCfg.maxP99DeltaPercent || (gateMode === 'strict-speedup' ? 5 : 15));
   const maxMemoryPct = Number(repoCfg.maxMemoryDeltaPercent || 35);
+  const maxArtifactPct = Number(repoCfg.maxArtifactDeltaPercent || 15);
+  const maxLcpPct = Number(repoCfg.maxLcpDeltaPercent || 25);
+  const platform = meta?.platform || 'web-backend';
+  const benchmarkMode = meta?.benchmarkMode || 'http';
 
   const baselineRaw = baselinePath ? readJsonOptional(baselinePath) : null;
   const candidateRaw = candidatePath ? readJsonOptional(candidatePath) : null;
@@ -277,8 +337,89 @@ async function main() {
     status = 'failed';
     passed = false;
     reasons.push('Missing benchmark result artifacts from sandbox job.');
+  } else if (benchmarkMode === 'artifact' || benchmarkMode === 'desktop') {
+    console.log(`\n================= MULTI-PLATFORM A/B RESULTS (${platform} / ${benchmarkMode} / ${gateMode}) =================\n`);
+    console.log(`[Baseline - ${baselineBranch}]`, baselineMetrics);
+    console.log(`[Candidate - ${candidateBranch}]`, candidateMetrics);
+
+    // Memory footprint guard
+    if (
+      baselineMetrics.peakMemoryMb > 20 &&
+      candidateMetrics.peakMemoryMb > baselineMetrics.peakMemoryMb * (1 + maxMemoryPct / 100) &&
+      candidateMetrics.peakMemoryMb - baselineMetrics.peakMemoryMb >= 32
+    ) {
+      passed = false;
+      reasons.push(
+        `Memory regression: Candidate peak RAM (${candidateMetrics.peakMemoryMb}MB) exceeded +${maxMemoryPct}% limit over Baseline (${baselineMetrics.peakMemoryMb}MB)`
+      );
+    }
+
+    // Artifact / APK / Binary bloat guard
+    if (
+      baselineMetrics.artifactSizeKb > 100 &&
+      candidateMetrics.artifactSizeKb > baselineMetrics.artifactSizeKb * (1 + maxArtifactPct / 100) &&
+      candidateMetrics.artifactSizeKb - baselineMetrics.artifactSizeKb >= 100
+    ) {
+      passed = false;
+      reasons.push(
+        `Artifact bloat: Candidate size (${candidateMetrics.artifactSizeKb}KB) exceeded +${maxArtifactPct}% limit over Baseline (${baselineMetrics.artifactSizeKb}KB)`
+      );
+    }
+
+    // Bundle size guard
+    if (
+      baselineMetrics.bundleSizeKb > 50 &&
+      candidateMetrics.bundleSizeKb > baselineMetrics.bundleSizeKb * 1.25 &&
+      candidateMetrics.bundleSizeKb - baselineMetrics.bundleSizeKb >= 50
+    ) {
+      passed = false;
+      reasons.push(
+        `Bundle size bloat: Candidate bundle (${candidateMetrics.bundleSizeKb}KB) exceeded +25% over Baseline (${baselineMetrics.bundleSizeKb}KB)`
+      );
+    }
+
+    // Desktop cold-boot / test runtime regression guard
+    if (
+      baselineMetrics.bootTimeMs > 200 &&
+      candidateMetrics.bootTimeMs > Math.max(baselineMetrics.bootTimeMs * 1.3, baselineMetrics.bootTimeMs + 250)
+    ) {
+      passed = false;
+      reasons.push(
+        `Launch/Test runtime regression: Candidate (${candidateMetrics.bootTimeMs}ms) slowed vs Baseline (${baselineMetrics.bootTimeMs}ms)`
+      );
+    }
+
+    // Build time regression guard
+    if (
+      baselineMetrics.buildTimeMs > 5000 &&
+      candidateMetrics.buildTimeMs > Math.max(baselineMetrics.buildTimeMs * 1.4, baselineMetrics.buildTimeMs + 5000)
+    ) {
+      passed = false;
+      reasons.push(
+        `Build time regression: Candidate (${candidateMetrics.buildTimeMs}ms) exceeded +40% over Baseline (${baselineMetrics.buildTimeMs}ms)`
+      );
+    }
+
+    if (gateMode === 'strict-speedup' && passed) {
+      const artifactImproved =
+        baselineMetrics.artifactSizeKb > 0 &&
+        candidateMetrics.artifactSizeKb <= baselineMetrics.artifactSizeKb * 0.98;
+      const bootImproved =
+        baselineMetrics.bootTimeMs > 0 &&
+        candidateMetrics.bootTimeMs <= baselineMetrics.bootTimeMs * 0.95;
+      const buildImproved =
+        baselineMetrics.buildTimeMs > 0 &&
+        candidateMetrics.buildTimeMs <= baselineMetrics.buildTimeMs * 0.95;
+
+      if (!artifactImproved && !bootImproved && !buildImproved) {
+        passed = false;
+        reasons.push(
+          'Strict speedup gate: Candidate did not measurably improve artifact size (-2%), build speed (-5%), or launch speed (-5%).'
+        );
+      }
+    }
   } else {
-    console.log(`\n================= PERFORMANCE A/B TEST RESULTS (${gateMode}) =================\n`);
+    console.log(`\n================= PERFORMANCE A/B TEST RESULTS (${platform} / ${gateMode}) =================\n`);
     console.log(`[Baseline - ${baselineBranch}]`, baselineMetrics);
     console.log(`[Candidate - ${candidateBranch}]`, candidateMetrics);
 
@@ -313,6 +454,33 @@ async function main() {
       passed = false;
       reasons.push(
         `Memory regression: Candidate peak RAM (${candidateMetrics.peakMemoryMb}MB) exceeded +${maxMemoryPct}% limit over Baseline (${baselineMetrics.peakMemoryMb}MB)`
+      );
+    }
+
+    // Browser Web Vitals guards (when Chromium probe ran)
+    if (baselineMetrics.lcpMs > 0 && candidateMetrics.lcpMs > 0) {
+      const maxLcp = Math.max(baselineMetrics.lcpMs * (1 + maxLcpPct / 100), baselineMetrics.lcpMs + 250);
+      if (candidateMetrics.lcpMs > maxLcp) {
+        passed = false;
+        reasons.push(
+          `Web Vitals LCP regression: Candidate (${candidateMetrics.lcpMs}ms) exceeded +${maxLcpPct}% limit (${maxLcp.toFixed(0)}ms)`
+        );
+      }
+    }
+    if (candidateMetrics.cls > Math.max(baselineMetrics.cls + 0.05, 0.1)) {
+      passed = false;
+      reasons.push(
+        `Web Vitals CLS regression: Candidate CLS (${candidateMetrics.cls}) exceeded Baseline (${baselineMetrics.cls})`
+      );
+    }
+    if (
+      baselineMetrics.bundleSizeKb > 50 &&
+      candidateMetrics.bundleSizeKb > baselineMetrics.bundleSizeKb * 1.25 &&
+      candidateMetrics.bundleSizeKb - baselineMetrics.bundleSizeKb >= 50
+    ) {
+      passed = false;
+      reasons.push(
+        `Bundle size bloat: Candidate JS/CSS bundle (${candidateMetrics.bundleSizeKb}KB) exceeded +25% over Baseline (${baselineMetrics.bundleSizeKb}KB)`
       );
     }
 
@@ -372,6 +540,8 @@ async function main() {
     baselineBranch,
     candidateBranch,
     detectedStack: meta?.detectedStack,
+    platform,
+    benchmarkMode,
     testPath: meta?.testPath,
     gateMode,
     failureReason,
@@ -395,6 +565,8 @@ async function main() {
       baselineBranch,
       candidateBranch,
       detectedStack: meta?.detectedStack || undefined,
+      platform,
+      benchmarkMode,
       gateMode,
       testPath: meta?.testPath || '/',
       ...(failureReason ? { failureReason: failureReason.slice(0, 500) } : {}),
