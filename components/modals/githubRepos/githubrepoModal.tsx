@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from 'react';
-import { GitFork, Star, Lock, X, GitBranch, Play, RefreshCw, Sliders, Plus, Trash2, Shield, Sparkles, Layers } from 'lucide-react';
+import Link from 'next/link';
+import { signIn } from 'next-auth/react';
+import { GitFork, Star, Lock, X, GitBranch, Play, RefreshCw, Sliders, Plus, Trash2, Shield, Sparkles, Layers, GitPullRequest, CheckCircle2, ExternalLink } from 'lucide-react';
 import type { ABPlatformOption, RepoInspectResult } from '@/lib/abtest/repoInspector';
 
 export interface GitHubRepo {
@@ -66,6 +68,11 @@ export default function GithubRepoModal({
   const [gateMode, setGateMode] = useState<'regression-guard' | 'strict-speedup'>('regression-guard');
   const [platform, setPlatform] = useState<ABPlatformOption>('auto');
   const [inspectResult, setInspectResult] = useState<RepoInspectResult | null>(null);
+  const [workflowInstalled, setWorkflowInstalled] = useState<boolean | null>(null);
+  const [hasCentralAccess, setHasCentralAccess] = useState(false);
+  const [isSettingUpWorkflow, setIsSettingUpWorkflow] = useState(false);
+  const [setupPrUrl, setSetupPrUrl] = useState<string | null>(null);
+  const [needsWorkflowScope, setNeedsWorkflowScope] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [testPath, setTestPath] = useState('auto');
@@ -94,6 +101,10 @@ export default function GithubRepoModal({
       setGateMode('regression-guard');
       setPlatform('auto');
       setInspectResult(null);
+      setWorkflowInstalled(null);
+      setHasCentralAccess(false);
+      setSetupPrUrl(null);
+      setNeedsWorkflowScope(false);
       setIsInspecting(false);
       setShowAdvanced(false);
       setTestPath('auto');
@@ -130,6 +141,8 @@ export default function GithubRepoModal({
           targets: Array.isArray(data.targets) ? data.targets : [],
         };
         setInspectResult(parsed);
+        setWorkflowInstalled(typeof data.workflowInstalled === 'boolean' ? data.workflowInstalled : null);
+        setHasCentralAccess(Boolean(data.hasCentralAccess));
         if (!manualPlatformPickedRef.current && parsed.recommendedPlatform) {
           setPlatform(parsed.recommendedPlatform);
         }
@@ -203,6 +216,37 @@ export default function GithubRepoModal({
     loadBranchesForRepo(repo);
   };
 
+  const handleOpenSetupPr = async () => {
+    if (!selectedRepoRef) return;
+    setIsSettingUpWorkflow(true);
+    setBranchError(null);
+    setNeedsWorkflowScope(false);
+    try {
+      const res = await fetch('/api/abtest/setup-workflow', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          owner: selectedRepoRef.owner.login,
+          repo: selectedRepoRef.name,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data?.needsWorkflowScope) setNeedsWorkflowScope(true);
+        throw new Error(data?.error || 'Failed to create workflow setup PR');
+      }
+      if (data?.alreadyInstalled) {
+        setWorkflowInstalled(true);
+      } else if (data?.prUrl) {
+        setSetupPrUrl(data.prUrl);
+      }
+    } catch (err) {
+      setBranchError(err instanceof Error ? err.message : 'Unable to open setup PR');
+    } finally {
+      setIsSettingUpWorkflow(false);
+    }
+  };
+
   const returnToRepoList = () => {
     branchFetchAbortRef.current?.abort();
     inspectAbortRef.current?.abort();
@@ -213,6 +257,10 @@ export default function GithubRepoModal({
     setSelectedBranches([]);
     setBranchSearch('');
     setInspectResult(null);
+    setWorkflowInstalled(null);
+    setHasCentralAccess(false);
+    setSetupPrUrl(null);
+    setNeedsWorkflowScope(false);
     setPlatform('auto');
   };
 
@@ -332,12 +380,69 @@ export default function GithubRepoModal({
         {selectedRepoRef ? (
           <form onSubmit={handleStartTest} className="flex flex-col flex-1 min-h-0 overflow-hidden">
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 space-y-3 scrollbtn">
-              {selectedRepoRef.private && (
-                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] font-mono text-amber-900">
-                  Private repos never run on DriftSeek&apos;s shared runner (zero credential leakage). Make sure{' '}
-                  <code>.github/workflows/ab-test.yml</code> exists in your repo.
+              {workflowInstalled === true ? (
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] font-mono text-emerald-900 flex items-center gap-2">
+                  <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                  <span>
+                    Personal Account Runner ready (<code>.github/workflows/driftseek-ab.yml</code> detected). Zero shared secrets needed (OIDC).
+                  </span>
                 </div>
-              )}
+              ) : workflowInstalled === false ? (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-950 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono font-semibold">
+                      Personal Account Workflow Not Installed Yet
+                    </span>
+                    {hasCentralAccess && (
+                      <span className="px-2 py-0.5 text-[10px] font-mono bg-blue-100 text-blue-800 rounded">
+                        Approved Central Access Active
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-amber-900 leading-snug">
+                    Runs inside your own GitHub account using your quota &amp; OIDC auth.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleOpenSetupPr}
+                      disabled={isSettingUpWorkflow}
+                      className="px-3 py-1.5 bg-black hover:bg-zinc-800 disabled:opacity-50 text-white text-[10px] font-mono uppercase rounded inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <GitPullRequest size={12} />
+                      {isSettingUpWorkflow ? 'Creating PR...' : '1-Click Open Setup PR'}
+                    </button>
+                    {needsWorkflowScope && (
+                      <button
+                        type="button"
+                        onClick={() => signIn('github')}
+                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-mono uppercase rounded cursor-pointer"
+                      >
+                        Reconnect GitHub (workflow scope)
+                      </button>
+                    )}
+                    {setupPrUrl && (
+                      <a
+                        href={setupPrUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1.5 bg-emerald-600 text-white text-[10px] font-mono uppercase rounded inline-flex items-center gap-1 hover:bg-emerald-700"
+                      >
+                        Merge Setup PR <ExternalLink size={11} />
+                      </a>
+                    )}
+                    {!hasCentralAccess && (
+                      <Link
+                        href="/profile"
+                        onClick={onClose}
+                        className="text-[11px] font-mono underline text-amber-900 hover:text-black"
+                      >
+                        Or Request Central Runner Access
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              ) : null}
 
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs text-gray-600">
@@ -684,7 +789,12 @@ export default function GithubRepoModal({
                 </button>
                 <button
                   type="submit"
-                  disabled={isLoadingBranches || isSubmitting || selectedBranches.length !== 2}
+                  disabled={
+                    isLoadingBranches ||
+                    isSubmitting ||
+                    selectedBranches.length !== 2 ||
+                    (workflowInstalled === false && !hasCentralAccess)
+                  }
                   className="px-5 py-2.5 bg-black hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs uppercase tracking-widest transition-colors font-bold rounded-lg flex items-center gap-2 cursor-pointer"
                 >
                   <Play size={14} /> {isSubmitting ? 'Starting...' : 'Run A/B Test'}

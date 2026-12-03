@@ -26,6 +26,7 @@ const Navbar = () => {
     { id: 'drift', icon: <Search size={24} strokeWidth={1.5} />, label: 'DRIFT_ENGINE', url: '/drift' },
     { id: 'console', icon: <Terminal size={24} strokeWidth={1.5} />, label: 'WEB_SHELL', url: '/console' },
     { id: 'pipelines', icon: <Bot size={24} strokeWidth={1.5} />, label: 'A/B_PIPELINES', url: '/pipelines' },
+    { id: 'profile', icon: <User size={24} strokeWidth={1.5} />, label: 'PROFILE_ACCESS', url: '/profile' },
   ];
 
   return (
@@ -118,11 +119,11 @@ const Navbar = () => {
 
                     <div className="flex flex-col gap-1">
                       <Link
-                        href="/dashboard"
+                        href="/profile"
                         onClick={() => setIsModalOpen(false)}
                         className="flex items-center gap-3 w-full p-2 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-white transition-colors font-mono uppercase"
                       >
-                        <User size={14} /> Dashboard
+                        <User size={14} /> Profile &amp; Runner Access
                       </Link>
                       <button
                         type="button"
