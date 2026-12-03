@@ -19,7 +19,9 @@ async function shouldCheck(monitorId: string, intervalMs: number): Promise<boole
     if (!lastCheck) return true;
     const lastCheckTime = new Date(lastCheck).getTime();
     if (Number.isNaN(lastCheckTime)) return true;
-    return Date.now() - lastCheckTime >= intervalMs;
+    // Allow 15s cron jitter tolerance on >=1m intervals so 5m GitHub cron arriving at 4m50s isn't skipped
+    const jitterGraceMs = intervalMs >= 60_000 ? 15_000 : 0;
+    return Date.now() - lastCheckTime >= Math.max(0, intervalMs - jitterGraceMs);
   } catch {
     return true;
   }

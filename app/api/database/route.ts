@@ -42,24 +42,43 @@ export async function GET() {
           console.warn(`Redis fetch failed for ${server._id}:`, redisErr);
         }
 
-        const parsedLatency = stats.latency !== undefined ? Number(stats.latency) : 0;
-        const parsedTtfb = stats.ttfbMs !== undefined ? Number(stats.ttfbMs) : undefined;
+        // Fall back to latest persisted MonitorMetric if Redis cache expired (TTL 1h) or missed
+        let latestMetric: any = null;
+        if (!stats.status) {
+          latestMetric = await MonitorMetric.findOne({ monitorId: server._id })
+            .sort({ timestamp: -1 })
+            .lean()
+            .catch(() => null);
+        }
+
+        const parsedLatency =
+          stats.latency !== undefined
+            ? Number(stats.latency)
+            : latestMetric?.latencyMs !== undefined
+              ? Number(latestMetric.latencyMs)
+              : 0;
+        const parsedTtfb =
+          stats.ttfbMs !== undefined
+            ? Number(stats.ttfbMs)
+            : latestMetric?.ttfbMs !== undefined
+              ? Number(latestMetric.ttfbMs)
+              : undefined;
         const surgeCfg = configByMonitorId.get(String(server._id));
 
         return {
           ...server.toObject(),
-          status: stats.status || 'pending',
-          reason: stats.reason || 'Awaiting first check',
+          status: stats.status || latestMetric?.status || 'pending',
+          reason: stats.reason || latestMetric?.reason || 'Awaiting first check',
           latency: Number.isFinite(parsedLatency) ? parsedLatency : 0,
           ttfbMs: typeof parsedTtfb === 'number' && Number.isFinite(parsedTtfb) ? parsedTtfb : undefined,
-          cacheStatus: stats.cacheStatus || undefined,
-          mode: stats.mode || undefined,
+          cacheStatus: stats.cacheStatus || latestMetric?.cacheStatus || undefined,
+          mode: stats.mode || latestMetric?.mode || undefined,
           actionOnlyOnScheduledDays: Boolean(surgeCfg?.actionOnlyOnScheduledDays),
           activeDaysOfWeek: Array.isArray(surgeCfg?.activeDaysOfWeek) ? surgeCfg.activeDaysOfWeek : [],
           scheduledEventCount: Array.isArray(surgeCfg?.events)
             ? surgeCfg.events.filter((e: any) => e?.enabled).length
             : 0,
-          lastChecked: stats.lastChecked || server.updatedAt,
+          lastChecked: stats.lastChecked || latestMetric?.timestamp || server.updatedAt,
         };
       })
     );

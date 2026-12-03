@@ -104,7 +104,8 @@ export async function POST(
       console.warn('Redis publish failed:', publishErr);
     }
 
-    if (telegramEnabled && process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID) {
+    const targetChatId = (surgeConfig?.telegramChatId || '').trim() || (process.env.TELEGRAM_CHAT_ID || '').trim();
+    if (telegramEnabled && process.env.TELEGRAM_BOT_TOKEN && targetChatId) {
       try {
         await sendTelegramAlert({
           url: server.url,
@@ -117,6 +118,7 @@ export async function POST(
           status: probe.status,
           latencyMs: probe.latencyMs,
           title: `<b>Manual Check: ${server.name}</b>`,
+          chatId: surgeConfig?.telegramChatId,
         });
       } catch (telegramErr) {
         console.warn('Telegram alert failed:', telegramErr);

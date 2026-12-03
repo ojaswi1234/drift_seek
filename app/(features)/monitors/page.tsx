@@ -117,6 +117,8 @@ export default function Page() {
 
   const [isEngineRunning, setIsEngineRunning] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isBackgroundSyncing, setIsBackgroundSyncing] = useState(false);
   const pollingIntervalRef = useRef<number | null>(null);
   const pollingTargetRef = useRef<string | null>(null);
   const pollingBaselineRef = useRef<number>(0);
@@ -129,8 +131,12 @@ export default function Page() {
     },
   });
 
-  const fetchMonitors = useCallback(async (signal?: AbortSignal) => {
-    setIsLoading(true);
+  const fetchMonitors = useCallback(async (signal?: AbortSignal, silent = false) => {
+    if (!silent) {
+      setIsLoading(true);
+    } else {
+      setIsBackgroundSyncing(true);
+    }
     setMonitorsError(null);
     try {
       const res = await fetch("/api/database", {
@@ -149,12 +155,19 @@ export default function Page() {
       const data = await res.json();
       const webServersData = Array.isArray(data) ? data : data.webservers || [];
       setWebsite(webServersData);
+      setLastSyncedAt(new Date().toISOString());
     } catch (err: any) {
       if (err?.name === "AbortError") return;
       console.error("Failed to fetch monitors:", err);
-      setMonitorsError("Unable to load monitors. Please try refreshing.");
+      if (!silent) {
+        setMonitorsError("Unable to load monitors. Please try refreshing.");
+      }
     } finally {
-      setIsLoading(false);
+      if (!silent) {
+        setIsLoading(false);
+      } else {
+        setIsBackgroundSyncing(false);
+      }
     }
   }, []);
 
@@ -174,10 +187,32 @@ export default function Page() {
   useEffect(() => {
     if (status !== "authenticated") return;
     const controller = new AbortController();
-    fetchMonitors(controller.signal);
+    fetchMonitors(controller.signal, false);
     fetchABResults(controller.signal);
-    return () => controller.abort();
-  }, [status, fetchMonitors, fetchABResults]);
+
+    // Silent background auto-refresh so serverless deployments stay up to date without WebSocket
+    const syncMs = isSocketConnected ? 60_000 : 30_000;
+    const syncTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchMonitors(undefined, true);
+      }
+    }, syncMs);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        fetchMonitors(undefined, true);
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    return () => {
+      controller.abort();
+      clearInterval(syncTimer);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [status, isSocketConnected, fetchMonitors, fetchABResults]);
 
   useEffect(() => {
     if (status !== "authenticated") return;
@@ -205,6 +240,10 @@ export default function Page() {
 
     const connectSocket = async () => {
       const externalSocketUrl = process.env.NEXT_PUBLIC_SOCKET_URL;
+      const isLocalDev =
+        typeof window !== "undefined" &&
+        (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+
       if (externalSocketUrl) {
         socket = io(externalSocketUrl, {
           transports: ["websocket", "polling"],
@@ -212,7 +251,7 @@ export default function Page() {
           reconnectionAttempts: 5,
           reconnectionDelay: 1000,
         });
-      } else {
+      } else if (isLocalDev) {
         await fetch("/api/socket").catch(() => {});
         if (!isMounted) return;
         socket = io({
@@ -222,6 +261,9 @@ export default function Page() {
           reconnectionAttempts: 5,
           reconnectionDelay: 1000,
         });
+      } else {
+        // Serverless production without standalone NEXT_PUBLIC_SOCKET_URL relies on silent 30s polling
+        return;
       }
 
       if (!isMounted || !socket) {
@@ -438,6 +480,7 @@ export default function Page() {
           ...(options?.port ? { port: options.port } : {}),
           ...(options?.buildCommand ? { buildCommand: options.buildCommand } : {}),
           ...(options?.startCommand ? { startCommand: options.startCommand } : {}),
+          ...(options?.runtimeEnv?.length ? { runtimeEnv: options.runtimeEnv } : {}),
         }),
       });
 
@@ -486,15 +529,20 @@ export default function Page() {
           <div className="flex flex-wrap items-center gap-3">
             <div
               className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono uppercase tracking-wider ${
-                isSocketConnected ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
+                isSocketConnected ? "bg-green-100 text-green-800" : "bg-blue-50 text-blue-800 border border-blue-200"
               }`}
+              title={lastSyncedAt ? `Last synced at ${new Date(lastSyncedAt).toLocaleTimeString()}` : undefined}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  isSocketConnected ? "bg-green-500" : "bg-red-500"
+                  isSocketConnected
+                    ? "bg-green-500 animate-pulse"
+                    : isBackgroundSyncing
+                      ? "bg-blue-500 animate-ping"
+                      : "bg-blue-500"
                 }`}
               />
-              {isSocketConnected ? "Live" : "Offline"}
+              {isSocketConnected ? "Live Stream" : "Auto-Sync 30s"}
             </div>
             <button
               type="button"
