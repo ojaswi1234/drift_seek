@@ -239,7 +239,12 @@ export default function Home() {
             {cardsData.map((card, index) => (
               <Link
                 key={card.title}
-                href={session ? card.href : "#architecture"}
+                href={session ? card.href : "/"}
+                onClick={(e) => {
+                  if (!session) {
+                    e.preventDefault();
+                  }
+                }}
                 data-arch-card
                 onPointerMove={handleCardPointerMove}
                 className="arch-card-entrance group relative flex flex-col justify-between overflow-hidden border border-zinc-800 bg-zinc-950 p-6 md:p-8 hover:bg-zinc-900 hover:-translate-y-1 hover:shadow-[6px_6px_0px_0px_rgba(24,24,27,0.22)] focus-visible:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black transition-[transform,background-color,box-shadow] duration-300 ease-out min-h-80"

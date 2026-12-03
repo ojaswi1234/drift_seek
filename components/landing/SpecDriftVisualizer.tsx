@@ -633,7 +633,15 @@ export default function SpecDriftVisualizer({
             </div>
 
             <Link
-              href={isAuthenticated ? selectedSpec.moduleHref : "#architecture"}
+              href={isAuthenticated ? selectedSpec.moduleHref : "/"}
+              onClick={(e) => {
+                if (!isAuthenticated) {
+                  e.preventDefault();
+                  document
+                    .getElementById("architecture")
+                    ?.scrollIntoView({ behavior: "smooth" });
+                }
+              }}
               className="group inline-flex items-center gap-2 border border-zinc-700 bg-zinc-900 px-4 py-2.5 font-orbitron text-[11px] uppercase tracking-widest text-zinc-100 hover:border-zinc-200 hover:bg-zinc-100 hover:text-zinc-950 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <span>{selectedSpec.moduleLabel}</span>
