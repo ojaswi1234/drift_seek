@@ -5,6 +5,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/db_connect';
 import ABTestLogs from '@/lib/models/ABTestLogs';
 import { ensureABTestIndexes } from '@/lib/abtest/indexes';
+import { getUserCentralAccess } from '@/lib/abtest/centralAccess';
+import { resolveCentralTriggerToken } from '@/lib/abtest/centralTokenManager';
 import { purgeEphemeralRuntimeEnv, storeEphemeralRuntimeEnv } from '@/lib/abtest/runtimeEnv';
 import { parseGitHubRepoUrl, triggerABTestSchema } from '@/lib/validation/schemas';
 import { rateLimit, rateLimiters } from '@/lib/rateLimiter';
@@ -40,15 +42,6 @@ export async function POST(req: NextRequest) {
             'Retry-After': (rateLimitResult.retryAfter || 60).toString(),
           },
         }
-      );
-    }
-
-    const githubToken = process.env.GITHUB_ACTION_TRIGGER_TOKEN;
-    if (!githubToken) {
-      console.error('GITHUB_ACTION_TRIGGER_TOKEN not configured');
-      return NextResponse.json(
-        { success: false, error: 'Server configuration error: Missing GitHub trigger token' },
-        { status: 500, headers: rlHeaders }
       );
     }
 
@@ -108,36 +101,79 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let dispatchTargetRepo = 'ojaswi1234/drift_seek';
-    let dispatchRef = 'main';
-    let dispatchAuthToken = githubToken;
+    const defaultBranch = repoInfo.default_branch || branches[0];
+    const ghUserHeaders = {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/vnd.github.v3+json',
+    };
 
-    // Never expose user OAuth tokens or private repo code on the shared public central runner.
-    if (repoInfo.private) {
-      const selfWorkflowRes = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}/actions/workflows/ab-test.yml`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            Accept: 'application/vnd.github.v3+json',
-          },
-        }
+    // Check if personal-account runner workflow is installed in the target repository
+    let personalWorkflowFile: 'driftseek-ab.yml' | 'ab-test.yml' | null = null;
+    for (const wfName of ['driftseek-ab.yml', 'ab-test.yml'] as const) {
+      const wfRes = await fetch(
+        `https://api.github.com/repos/${owner}/${repo}/actions/workflows/${wfName}`,
+        { headers: ghUserHeaders, cache: 'no-store' }
       );
+      if (wfRes.ok) {
+        personalWorkflowFile = wfName;
+        break;
+      }
+    }
 
-      if (!selfWorkflowRes.ok) {
+    let dispatchTargetRepo = `${owner}/${repo}`;
+    let dispatchRef = defaultBranch;
+    let dispatchWorkflowFile: 'driftseek-ab.yml' | 'ab-test.yml' = personalWorkflowFile || 'driftseek-ab.yml';
+    let dispatchAuthToken = accessToken;
+    let usePersonalRunner = Boolean(personalWorkflowFile);
+
+    if (!usePersonalRunner) {
+      // Private repos never execute on the shared central runner
+      if (repoInfo.private) {
         return NextResponse.json(
           {
             success: false,
+            requiresSetup: true,
             error:
-              'Private repositories cannot run on DriftSeek’s shared public runner to prevent source/credential exposure. Make the repo public or install .github/workflows/ab-test.yml in your repository.',
+              'Private repositories must run in your own GitHub account. Use "Open Setup PR" to install `.github/workflows/driftseek-ab.yml`.',
           },
           { status: 403, headers: rlHeaders }
         );
       }
 
-      dispatchTargetRepo = `${owner}/${repo}`;
-      dispatchRef = repoInfo.default_branch || branches[0];
-      dispatchAuthToken = accessToken;
+      // Public repos without a local workflow require explicit time-bound Central Runner approval
+      const centralAccess = await getUserCentralAccess(
+        session.user.email,
+        session.user.username
+      );
+      if (!centralAccess.hasActiveGrant) {
+        return NextResponse.json(
+          {
+            success: false,
+            requiresSetupOrApproval: true,
+            error:
+              'Personal-account runner mode is required: click "Open Setup PR" to install `.github/workflows/driftseek-ab.yml` in your repo, or request temporary Central Runner access from your Profile page.',
+          },
+          { status: 403, headers: rlHeaders }
+        );
+      }
+
+      const resolvedToken = await resolveCentralTriggerToken();
+      if (!resolvedToken.token) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              'Central Runner is temporarily unconfigured (no GitHub App / Admin Vault / trigger token). Install the workflow in your own repo via "Open Setup PR" or ask admin to link the Central Vault on /profile.',
+          },
+          { status: 503, headers: rlHeaders }
+        );
+      }
+
+      dispatchTargetRepo = 'ojaswi1234/drift_seek';
+      dispatchRef = 'main';
+      dispatchWorkflowFile = 'ab-test.yml';
+      dispatchAuthToken = resolvedToken.token;
+      usePersonalRunner = false;
     }
 
     // Trusted server-configured callback base URL (never trust spoofable Origin header)
@@ -157,12 +193,12 @@ export async function POST(req: NextRequest) {
 
     let hasRuntimeEnv = false;
     if (Array.isArray(runtimeEnv) && runtimeEnv.length > 0) {
-      if (repoInfo.private) {
+      if (usePersonalRunner || repoInfo.private) {
         return NextResponse.json(
           {
             success: false,
             error:
-              'For private repositories running in your own GitHub Actions, configure secrets directly in your repository settings instead of DriftSeek ephemeral env vault.',
+              'For repositories running in your own GitHub Actions account, store credentials directly in your repository GitHub Secrets instead of DriftSeek’s temporary vault.',
           },
           { status: 400, headers: rlHeaders }
         );
@@ -238,14 +274,16 @@ export async function POST(req: NextRequest) {
       gate_mode: resolvedGateMode,
       ...(resolvedPlatform !== 'auto' ? { platform: resolvedPlatform } : {}),
       test_path: resolvedTestPath,
-      has_runtime_env: hasRuntimeEnv ? 'true' : 'false',
+      ...(dispatchWorkflowFile === 'ab-test.yml'
+        ? { has_runtime_env: hasRuntimeEnv ? 'true' : 'false' }
+        : {}),
       ...(port ? { app_port: String(port) } : {}),
       ...(buildCommand?.trim() ? { build_command: buildCommand.trim() } : {}),
       ...(startCommand?.trim() ? { start_command: startCommand.trim() } : {}),
     };
 
     const dispatchResponse = await fetch(
-      `https://api.github.com/repos/${dispatchTargetRepo}/actions/workflows/ab-test.yml/dispatches`,
+      `https://api.github.com/repos/${dispatchTargetRepo}/actions/workflows/${dispatchWorkflowFile}/dispatches`,
       {
         method: 'POST',
         headers: {

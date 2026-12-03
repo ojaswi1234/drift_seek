@@ -3,6 +3,7 @@ import NextAuth, { AuthOptions, Profile, Session } from 'next-auth';
 import GithubProvider from 'next-auth/providers/github';
 import { JWT } from 'next-auth/jwt';
 import { getAuthSecret } from '@/lib/auth/secret';
+import { refreshGitHubOAuthToken } from '@/lib/auth/session';
 
 if (!process.env.GITHUB_ID || !process.env.GITHUB_SECRET) {
   console.warn(
@@ -21,7 +22,7 @@ export const authOptions: AuthOptions = {
       clientId: process.env.GITHUB_ID || '',
       clientSecret: process.env.GITHUB_SECRET || '',
       authorization: {
-        params: { scope: 'read:user user:email repo' },
+        params: { scope: 'read:user user:email repo workflow' },
       },
     }),
   ],
@@ -34,6 +35,25 @@ export const authOptions: AuthOptions = {
       }
       if (account?.access_token) {
         token.accessToken = account.access_token;
+        token.scope = typeof account.scope === 'string' ? account.scope : token.scope;
+        if (typeof account.refresh_token === 'string') {
+          token.refreshToken = account.refresh_token;
+        }
+        if (typeof account.expires_at === 'number') {
+          token.accessTokenExpiresAt = account.expires_at * 1000;
+        }
+      } else if (
+        typeof token.accessTokenExpiresAt === 'number' &&
+        Date.now() >= token.accessTokenExpiresAt - 60_000 &&
+        typeof token.refreshToken === 'string' &&
+        token.refreshToken
+      ) {
+        const refreshed = await refreshGitHubOAuthToken(token.refreshToken);
+        if (refreshed?.accessToken) {
+          token.accessToken = refreshed.accessToken;
+          if (refreshed.refreshToken) token.refreshToken = refreshed.refreshToken;
+          if (refreshed.expiresAtMs) token.accessTokenExpiresAt = refreshed.expiresAtMs;
+        }
       }
       return token;
     },
@@ -44,6 +64,9 @@ export const authOptions: AuthOptions = {
           session.user.image = token.image;
         }
         session.user.id = token.id ?? null;
+        session.user.hasWorkflowScope =
+          typeof token.scope === 'string' &&
+          token.scope.split(/[\s,]+/).includes('workflow');
       }
       return session;
     },

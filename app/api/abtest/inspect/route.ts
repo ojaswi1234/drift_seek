@@ -4,6 +4,8 @@ import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { getGitHubAccessToken } from '@/lib/auth/session';
 import { rateLimit, rateLimiters } from '@/lib/rateLimiter';
 import { analyzeRepoTree } from '@/lib/abtest/repoInspector';
+import { CALLER_WORKFLOW_PATH } from '@/lib/abtest/callerWorkflowTemplate';
+import { getUserCentralAccess } from '@/lib/abtest/centralAccess';
 
 const SAFE_SEGMENT_REGEX = /^[a-zA-Z0-9_.-]+$/;
 const SAFE_BRANCH_REGEX = /^(?!-)(?!.*\.\.)[a-zA-Z0-9_.-]+(\/[a-zA-Z0-9_.-]+)*$/;
@@ -113,12 +115,16 @@ export async function GET(req: NextRequest) {
       paths.includes(`${d}/package.json`)
     );
 
-    const [pkgRaw, pubspecRaw, mobilePkgRaw] = await Promise.all([
+    const hasCallerWorkflow =
+      paths.includes(CALLER_WORKFLOW_PATH) || paths.includes('.github/workflows/ab-test.yml');
+
+    const [pkgRaw, pubspecRaw, mobilePkgRaw, centralAccess] = await Promise.all([
       hasRootPkg ? fetchGitHubFileJsonOrText(owner, repo, branch, 'package.json', accessToken) : Promise.resolve(null),
       hasPubspec ? fetchGitHubFileJsonOrText(owner, repo, branch, 'pubspec.yaml', accessToken) : Promise.resolve(null),
       mobilePkgDir
         ? fetchGitHubFileJsonOrText(owner, repo, branch, `${mobilePkgDir}/package.json`, accessToken)
         : Promise.resolve(null),
+      getUserCentralAccess(session.user.email, session.user.username),
     ]);
 
     let rootPkg: Record<string, unknown> | null = null;
@@ -140,7 +146,13 @@ export async function GET(req: NextRequest) {
     }
 
     const inspection = analyzeRepoTree(paths, rootPkg, pubspecRaw, subPkgs);
-    return NextResponse.json({ success: true, ...inspection });
+    return NextResponse.json({
+      success: true,
+      ...inspection,
+      workflowInstalled: hasCallerWorkflow,
+      hasCentralAccess: centralAccess.hasActiveGrant,
+      isAdmin: centralAccess.isAdmin,
+    });
   } catch (err) {
     console.error('GET /api/abtest/inspect error:', err);
     return NextResponse.json(

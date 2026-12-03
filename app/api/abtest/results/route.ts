@@ -5,6 +5,7 @@ import { ensureABTestIndexes } from '@/lib/abtest/indexes';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { parseJsonBody, safeTimingEqual } from '@/lib/auth/session';
+import { getAllowedOidcAudiences, verifyGitHubOidcToken, type GitHubOidcClaims } from '@/lib/abtest/oidcVerify';
 import { abTestResultPayloadSchema, parseGitHubRepoUrl } from '@/lib/validation/schemas';
 
 export async function GET(req: NextRequest) {
@@ -68,16 +69,33 @@ export async function GET(req: NextRequest) {
 export async function POST(req: Request) {
   try {
     const expectedToken = (process.env.SEEK_API_TOKEN || '').trim();
-    if (!expectedToken) {
-      console.error('SEEK_API_TOKEN is not configured');
-      return NextResponse.json(
-        { success: false, error: 'Server configuration error' },
-        { status: 500 }
-      );
-    }
-
     const incomingToken = (req.headers.get('x-seek-api-token') || '').trim();
-    if (!incomingToken || !safeTimingEqual(incomingToken, expectedToken)) {
+    const authHeader = (req.headers.get('authorization') || '').trim();
+    const bearerJwt = authHeader.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+
+    let oidcClaims: GitHubOidcClaims | null = null;
+    if (incomingToken) {
+      if (!expectedToken || !safeTimingEqual(incomingToken, expectedToken)) {
+        return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+      }
+    } else if (bearerJwt) {
+      let reqOrigin: string | undefined;
+      try {
+        reqOrigin = new URL(req.url).origin;
+      } catch {
+        reqOrigin = undefined;
+      }
+      const verified = await verifyGitHubOidcToken(bearerJwt, getAllowedOidcAudiences(reqOrigin));
+      if (!verified.valid) {
+        return NextResponse.json(
+          { success: false, error: `Unauthorized OIDC: ${verified.error}` },
+          { status: 401 }
+        );
+      }
+      oidcClaims = verified.claims;
+    } else {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -97,6 +115,17 @@ export async function POST(req: Request) {
     const parsedRepo = parseGitHubRepoUrl(validation.data.githubUrl);
     if (!parsedRepo) {
       return NextResponse.json({ success: false, error: 'Invalid GitHub URL' }, { status: 400 });
+    }
+
+    // Bind GitHub OIDC repository claim strictly to the reported repository so Repo A can never spoof Repo B
+    if (oidcClaims) {
+      const claimRepo = (oidcClaims.repository || '').trim().toLowerCase();
+      if (!claimRepo || claimRepo !== parsedRepo.repoKey) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: OIDC repository claim does not match payload repository' },
+          { status: 403 }
+        );
+      }
     }
 
     const { runId, testData } = validation.data;
