@@ -1,0 +1,154 @@
+name: DriftSeek Automated PR A/B Gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: ab-pr-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  # Job 1: Isolated benchmark sandbox with ZERO secrets and ZERO token permissions.
+  # Never executes benchmark scripts from the PR head branch; always runs scripts from the base branch.
+  run-benchmark:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+
+    steps:
+      - name: Checkout Base Branch (Baseline & Trusted Sandbox Runner)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          path: baseline
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout PR Head Branch (Candidate)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Benchmark Tools
+        run: npm install -g autocannon
+
+      - name: Run Multi-Factor Sandboxed A/B Benchmark
+        id: sandbox
+        continue-on-error: true
+        env:
+          TARGET_REPO: ${{ github.repository }}
+          BASELINE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          CANDIDATE_BRANCH: ${{ github.event.pull_request.head.ref }}
+          WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BASELINE_DIR: ./baseline
+          CANDIDATE_DIR: ./candidate
+          ARTIFACT_DIR: ./ab-artifacts
+        run: node baseline/scripts/ab-platform/run-sandbox.js
+
+      - name: Upload Benchmark Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab-artifacts-pr-${{ github.run_id }}
+          path: ./ab-artifacts
+          retention-days: 7
+          if-no-files-found: warn
+
+  # Job 2: Evaluates multi-factor gates, updates the PR comment, and optionally reports to DriftSeek.
+  evaluate-and-comment:
+    needs: run-benchmark
+    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout Trusted Evaluator Scripts from Base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          path: tools
+          sparse-checkout: |
+            scripts/ab-platform
+          persist-credentials: false
+
+      - name: Download Benchmark Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ab-artifacts-pr-${{ github.run_id }}
+          path: ./ab-artifacts
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Evaluate Multi-Factor Gates
+        id: evaluate
+        continue-on-error: true
+        env:
+          SEEK_API_TOKEN: ${{ secrets.SEEK_API_TOKEN }}
+          SEEK_API_BASE_URL: ${{ vars.SEEK_API_URL }}
+          EVAL_GITHUB_URL: https://github.com/${{ github.repository }}
+          BASELINE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          CANDIDATE_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [ -n "$SEEK_API_BASE_URL" ]; then
+            export EVAL_API_URL="${SEEK_API_BASE_URL%/}/api/abtest/results"
+          fi
+          node tools/scripts/ab-platform/evaluate.js ./ab-artifacts
+
+      - name: Post or Update PR Benchmark Summary
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- driftseek-ab-report -->';
+            const summaryPath = './ab-artifacts/summary.md';
+            const rawBody = fs.existsSync(summaryPath)
+              ? fs.readFileSync(summaryPath, 'utf8')
+              : '### DriftSeek A/B Gate\nBenchmark artifacts were not generated. Inspect workflow logs for details.';
+
+            const body = `${marker}\n${rawBody}`;
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 50,
+            });
+
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+      - name: Enforce Gate Status
+        if: steps.evaluate.outcome != 'success'
+        run: exit 1
