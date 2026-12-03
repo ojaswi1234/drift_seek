@@ -585,6 +585,7 @@ export default function Page() {
                       ttfbMs={server.ttfbMs}
                       cacheStatus={server.cacheStatus}
                       checkIntervalMinutes={server.checkIntervalMinutes}
+                      latencyThresholdMs={server.latencyThresholdMs}
                       lastChecked={server.lastChecked}
                       recentSamples={server.recentSamples}
                       onCheck={handleTriggerCheck}

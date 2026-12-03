@@ -12,6 +12,7 @@ interface MonitorCardProps {
   ttfbMs?: number;
   cacheStatus?: string;
   checkIntervalMinutes?: number;
+  latencyThresholdMs?: number;
   lastChecked?: string;
   recentSamples?: SparklinePoint[];
   onDelete?: (id: string) => void;
@@ -51,6 +52,7 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
   ttfbMs,
   cacheStatus,
   checkIntervalMinutes,
+  latencyThresholdMs,
   lastChecked,
   recentSamples,
   onDelete,
@@ -63,10 +65,33 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
 
   const isOnline = status === 'online' || status === 'up';
   const isError = status === 'offline' || status === 'error' || status === 'down';
+  const thresholdMs = typeof latencyThresholdMs === 'number' && latencyThresholdMs > 0 ? latencyThresholdMs : 500;
+  const isSlowOrWarning =
+    !isError &&
+    ((typeof latency === 'number' && latency > thresholdMs) ||
+      (typeof reason === 'string' && /(timeout|slow|ssl|cert|expir|4\d\d|5\d\d|error|warn)/i.test(reason)));
 
-  const statusColor = isOnline ? 'text-green-600' : isError ? 'text-red-600' : 'text-gray-500';
-  const bgColor = isOnline ? 'bg-green-50' : isError ? 'bg-red-50' : 'bg-gray-100';
-  const borderColor = isOnline ? 'border-green-200' : isError ? 'border-red-200' : 'border-gray-200';
+  const statusColor = isOnline
+    ? isSlowOrWarning
+      ? 'text-amber-600'
+      : 'text-green-600'
+    : isError
+      ? 'text-red-600'
+      : 'text-gray-500';
+  const bgColor = isOnline
+    ? isSlowOrWarning
+      ? 'bg-amber-50'
+      : 'bg-green-50'
+    : isError
+      ? 'bg-red-50'
+      : 'bg-gray-100';
+  const borderColor = isOnline
+    ? isSlowOrWarning
+      ? 'border-amber-200'
+      : 'border-green-200'
+    : isError
+      ? 'border-red-200'
+      : 'border-gray-200';
   const safeHref = getSafeHttpHref(url);
 
   async function deleteTarget(targetId: string) {
@@ -214,7 +239,10 @@ const MonitorCard: React.FC<MonitorCardProps> = ({
           samples={recentSamples}
           isError={isError}
           latency={latency}
+          ttfbMs={ttfbMs}
           status={status}
+          reason={reason}
+          latencyThresholdMs={latencyThresholdMs}
         />
       </div>
 

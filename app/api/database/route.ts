@@ -93,6 +93,10 @@ export async function GET(req: NextRequest) {
           checkIntervalMinutes: Number(
             surgeCfg?.checkIntervalMinutes || surgeCfg?.baselineInterval || 5
           ),
+          latencyThresholdMs:
+            surgeCfg?.alertOnHighLatency !== false && surgeCfg?.latencyThresholdMs
+              ? Number(surgeCfg.latencyThresholdMs)
+              : 500,
           lastChecked: stats.lastChecked || latestMetric?.timestamp || server.updatedAt,
           recentSamples,
         };

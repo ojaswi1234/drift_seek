@@ -48,14 +48,14 @@ export interface FullTelemetryPoint {
   cacheStatus: string;
 }
 
-type SparkHealthState = "healthy" | "degraded" | "down";
+type SparkHealthState = "healthy" | "degraded" | "warning" | "down";
 
 interface EcgParams {
-  beatAmp: number;     // Height multiplier for P-QRS-T complex (0 = flatline)
-  beatDensity: number; // Number of beat cycles across the card width
-  speed: number;       // Cycles advanced per frame (~16ms)
-  noiseAmp: number;    // Baseline tremor jitter during latency spike
-  centerY: number;     // Isoelectric baseline vertical position
+  beatAmp: number;
+  beatDensity: number;
+  speed: number;
+  noiseAmp: number;
+  centerY: number;
 }
 
 const STATE_ECG_PARAMS: Record<SparkHealthState, EcgParams> = {
@@ -63,14 +63,21 @@ const STATE_ECG_PARAMS: Record<SparkHealthState, EcgParams> = {
     beatAmp: 1.0,
     beatDensity: 1.65,
     speed: 0.0085,
-    noiseAmp: 0.15,
+    noiseAmp: 0.12,
+    centerY: 26,
+  },
+  warning: {
+    beatAmp: 1.1,
+    beatDensity: 2.3,
+    speed: 0.0155,
+    noiseAmp: 0.9,
     centerY: 26,
   },
   degraded: {
-    beatAmp: 1.18,
-    beatDensity: 2.9,
-    speed: 0.022,
-    noiseAmp: 1.6,
+    beatAmp: 1.22,
+    beatDensity: 3.1,
+    speed: 0.024,
+    noiseAmp: 1.85,
     centerY: 26,
   },
   down: {
@@ -79,6 +86,46 @@ const STATE_ECG_PARAMS: Record<SparkHealthState, EcgParams> = {
     speed: 0.006,
     noiseAmp: 0,
     centerY: 28,
+  },
+};
+
+const ECG_THEMES: Record<
+  SparkHealthState,
+  {
+    stroke: string;
+    crest: string;
+    boxClass: string;
+    badgeClass: string;
+    badgeText: string;
+  }
+> = {
+  down: {
+    stroke: "#dc2626",
+    crest: "#fca5a5",
+    boxClass: "bg-red-50/85 border-red-300",
+    badgeClass: "bg-red-100 text-red-700",
+    badgeText: "FLATLINE",
+  },
+  degraded: {
+    stroke: "#ea580c",
+    crest: "#fde047",
+    boxClass: "bg-orange-50/85 border-orange-300",
+    badgeClass: "bg-orange-100 text-orange-800",
+    badgeText: "SPIKE",
+  },
+  warning: {
+    stroke: "#d97706",
+    crest: "#fef08a",
+    boxClass: "bg-amber-50/80 border-amber-200",
+    badgeClass: "bg-amber-100 text-amber-800",
+    badgeText: "ISSUE",
+  },
+  healthy: {
+    stroke: "#10b981",
+    crest: "#a7f3d0",
+    boxClass: "bg-emerald-50/35 border-emerald-100",
+    badgeClass: "bg-emerald-100/80 text-emerald-700",
+    badgeText: "PULSE",
   },
 };
 
@@ -97,7 +144,6 @@ function evalPQRST(u: number): number {
     const d = (u - center) / width;
     return height * Math.exp(-(d * d));
   };
-  // P wave (+up), Q dip (-down), tall sharp R spike (+up), S dip (-down), T recovery wave (+up)
   return (
     g(0.18, 0.032, -2.6) +
     g(0.28, 0.012, 4.2) +
@@ -122,7 +168,6 @@ function buildEcgWavePaths(
   for (let i = 0; i < numPts; i++) {
     const t = i / (numPts - 1);
     const x = xStart + t * spanX;
-    // Waveform scrolls steadily right-to-left like a real streaming cardiac telemetry monitor
     const rawPhase = t * params.beatDensity + phaseCycles;
     const u = ((rawPhase % 1) + 1) % 1;
 
@@ -150,19 +195,29 @@ export function MonitorSparkline({
   samples,
   isError = false,
   latency,
+  ttfbMs,
   status,
+  reason,
+  latencyThresholdMs,
 }: {
   samples?: SparklinePoint[];
   isError?: boolean;
   latency?: number;
+  ttfbMs?: number;
   status?: string;
+  reason?: string;
+  latencyThresholdMs?: number;
 }) {
   const safeId = React.useId().replace(/:/g, "");
   const points = useMemo(() => (Array.isArray(samples) ? samples.slice(-15) : []), [samples]);
 
   const wavePathRef = useRef<SVGPathElement | null>(null);
   const areaPathRef = useRef<SVGPathElement | null>(null);
-  const rayGradRef = useRef<SVGLinearGradientElement | null>(null);
+  const areaStop1Ref = useRef<SVGStopElement | null>(null);
+  const areaStop2Ref = useRef<SVGStopElement | null>(null);
+  const rayStop1Ref = useRef<SVGStopElement | null>(null);
+  const rayStop2Ref = useRef<SVGStopElement | null>(null);
+  const rayStop3Ref = useRef<SVGStopElement | null>(null);
   const beaconDotRef = useRef<SVGCircleElement | null>(null);
   const beaconRingRef = useRef<SVGCircleElement | null>(null);
 
@@ -174,17 +229,26 @@ export function MonitorSparkline({
     typeof latency === "number" && Number.isFinite(latency)
       ? latency
       : latest?.latencyMs ?? 0;
+  const thresholdMs =
+    typeof latencyThresholdMs === "number" && latencyThresholdMs > 0 ? latencyThresholdMs : 500;
+  const reasonText = (reason || "").toLowerCase();
 
   const healthState: SparkHealthState = useMemo(() => {
+    const reasonIndicatesDown =
+      /(econnrefused|enotfound|unreachable|connection refused|dns|reset|http 5\d\d|500|502|503|504)/.test(
+        reasonText
+      );
     if (
       isError ||
       status === "offline" ||
       status === "error" ||
       status === "down" ||
-      latest?.status === "down"
+      latest?.status === "down" ||
+      reasonIndicatesDown
     ) {
       return "down";
     }
+
     const upLatencies = points
       .filter((p) => p.status !== "down" && Number.isFinite(p.latencyMs))
       .map((p) => p.latencyMs)
@@ -194,31 +258,75 @@ export function MonitorSparkline({
         ? upLatencies[Math.floor(upLatencies.length / 2)]
         : 0;
 
+    const reasonIndicatesDelay = /(timeout|timed out|high latency|slow)/.test(reasonText);
     const isLatencySpike =
-      effectiveLatency > 500 ||
+      effectiveLatency > thresholdMs ||
+      (typeof ttfbMs === "number" && ttfbMs > Math.max(400, thresholdMs * 0.8)) ||
       latest?.mode === "surge" ||
-      (median > 20 && effectiveLatency > median * 2.2 && effectiveLatency > 200);
+      reasonIndicatesDelay ||
+      (median > 20 && effectiveLatency > median * 2.1 && effectiveLatency > 180);
 
-    return isLatencySpike ? "degraded" : "healthy";
-  }, [isError, status, latest?.status, latest?.mode, effectiveLatency, points]);
+    if (isLatencySpike) {
+      return "degraded";
+    }
 
+    const reasonIndicatesWarning = /(ssl|cert|expir|4\d\d|401|403|404|429|warn|degraded)/.test(
+      reasonText
+    );
+    if (reasonIndicatesWarning) {
+      return "warning";
+    }
+
+    return "healthy";
+  }, [
+    isError,
+    status,
+    latest?.status,
+    latest?.mode,
+    effectiveLatency,
+    ttfbMs,
+    thresholdMs,
+    reasonText,
+    points,
+  ]);
+
+  const theme = ECG_THEMES[healthState];
   const phaseCyclesRef = useRef(0);
   const currentParamsRef = useRef<EcgParams>({ ...STATE_ECG_PARAMS.healthy });
-  const healthStateRef = useRef<SparkHealthState>(healthState);
+  const prevStateRef = useRef<SparkHealthState>(healthState);
 
   const initialPaths = useMemo(
     () => buildEcgWavePaths(width, height, 0, STATE_ECG_PARAMS[healthState]),
     [healthState]
   );
 
-  // Morph ECG rhythm, beat height & speed smoothly with anime.js when monitor state shifts
+  // Instant color sync + real-time anime.js ECG rhythm morphing whenever state shifts
   useEffect(() => {
-    healthStateRef.current = healthState;
     const animeFn = resolveAnime();
     const paramsObj = currentParamsRef.current;
     const target = STATE_ECG_PARAMS[healthState];
-    animeFn.remove(paramsObj);
+    const t = ECG_THEMES[healthState];
+    const ringEl = beaconRingRef.current;
+    const waveEl = wavePathRef.current;
+    const dotEl = beaconDotRef.current;
 
+    // Immediately force exact SVG stroke & stop colors in DOM (zero gradient cache lag)
+    if (areaStop1Ref.current) areaStop1Ref.current.setAttribute("stop-color", t.stroke);
+    if (areaStop2Ref.current) areaStop2Ref.current.setAttribute("stop-color", t.stroke);
+    if (rayStop1Ref.current) rayStop1Ref.current.setAttribute("stop-color", t.stroke);
+    if (rayStop2Ref.current) rayStop2Ref.current.setAttribute("stop-color", t.stroke);
+    if (rayStop3Ref.current) rayStop3Ref.current.setAttribute("stop-color", t.crest);
+    if (dotEl) dotEl.setAttribute("fill", t.stroke);
+    if (ringEl) ringEl.setAttribute("fill", t.stroke);
+    if (waveEl) {
+      waveEl.setAttribute("stroke", healthState === "down" ? t.stroke : `url(#ray-${safeId})`);
+    }
+
+    // Immediate snap + rapid morph when transitioning into an issue or recovery state
+    const transitioned = prevStateRef.current !== healthState;
+    prevStateRef.current = healthState;
+
+    animeFn.remove(paramsObj);
     const morphAnim = animeFn({
       targets: paramsObj,
       beatAmp: target.beatAmp,
@@ -226,12 +334,10 @@ export function MonitorSparkline({
       speed: target.speed,
       noiseAmp: target.noiseAmp,
       centerY: target.centerY,
-      duration: 500,
+      duration: transitioned ? 220 : 400,
       easing: "easeOutCubic",
     });
 
-    const ringEl = beaconRingRef.current;
-    const waveEl = wavePathRef.current;
     const extraAnims: anime.AnimeInstance[] = [];
 
     if (ringEl) {
@@ -239,9 +345,23 @@ export function MonitorSparkline({
       extraAnims.push(
         animeFn({
           targets: ringEl,
-          r: healthState === "down" ? [2.8, 8.5] : healthState === "degraded" ? [2.6, 7.2] : [2.4, 6],
-          opacity: healthState === "down" ? [0.95, 0] : [0.85, 0],
-          duration: healthState === "down" ? 600 : healthState === "degraded" ? 650 : 1200,
+          r:
+            healthState === "down"
+              ? [3, 9.5]
+              : healthState === "degraded"
+                ? [2.8, 8]
+                : healthState === "warning"
+                  ? [2.6, 7]
+                  : [2.4, 6],
+          opacity: healthState === "down" || healthState === "degraded" ? [1, 0] : [0.85, 0],
+          duration:
+            healthState === "down"
+              ? 550
+              : healthState === "degraded"
+                ? 600
+                : healthState === "warning"
+                  ? 800
+                  : 1200,
           easing: "easeOutExpo",
           loop: true,
         })
@@ -254,8 +374,8 @@ export function MonitorSparkline({
         extraAnims.push(
           animeFn({
             targets: waveEl,
-            opacity: [1, 0.28, 1],
-            duration: 600,
+            opacity: [1, 0.25, 1],
+            duration: 550,
             easing: "easeInOutQuad",
             loop: true,
           })
@@ -270,7 +390,7 @@ export function MonitorSparkline({
       for (const a of extraAnims) a.pause();
       animeFn.remove([paramsObj, ringEl, waveEl].filter(Boolean));
     };
-  }, [healthState]);
+  }, [healthState, safeId]);
 
   // Continuous 60fps anime.js ECG strip chart animation (independent of ping frequency)
   useEffect(() => {
@@ -312,37 +432,12 @@ export function MonitorSparkline({
     };
   }, []);
 
-  const theme =
-    healthState === "down"
-      ? {
-          stroke: "#dc2626",
-          crest: "#fca5a5",
-          boxClass: "bg-red-50/75 border-red-200",
-          badgeClass: "bg-red-100 text-red-700",
-          badgeText: "FLATLINE",
-        }
-      : healthState === "degraded"
-        ? {
-            stroke: "#ea580c",
-            crest: "#fde047",
-            boxClass: "bg-amber-50/75 border-amber-200",
-            badgeClass: "bg-amber-100 text-amber-800",
-            badgeText: "SPIKE",
-          }
-        : {
-            stroke: "#10b981",
-            crest: "#a7f3d0",
-            boxClass: "bg-emerald-50/35 border-emerald-100",
-            badgeClass: "bg-emerald-100/80 text-emerald-700",
-            badgeText: "PULSE",
-          };
-
   return (
     <div
-      className={`flex items-center justify-between gap-2 border rounded px-2 py-1.5 transition-colors duration-300 ${theme.boxClass}`}
+      className={`flex items-center justify-between gap-2 border rounded px-2 py-1.5 ${theme.boxClass}`}
       title={
         points.length > 0
-          ? `ECG State: ${theme.badgeText} • Last ${points.length} checks • Latest: ${effectiveLatency}ms`
+          ? `ECG State: ${theme.badgeText} • Last ${points.length} checks • Latest: ${effectiveLatency}ms${reason ? ` (${reason})` : ""}`
           : `ECG State: ${theme.badgeText} • Continuous live monitor`
       }
     >
@@ -353,13 +448,13 @@ export function MonitorSparkline({
       >
         <defs>
           <linearGradient id={`area-${safeId}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor={theme.stroke} stopOpacity="0.22" />
-            <stop offset="100%" stopColor={theme.stroke} stopOpacity="0.01" />
+            <stop ref={areaStop1Ref} offset="0%" stopColor={theme.stroke} stopOpacity="0.24" />
+            <stop ref={areaStop2Ref} offset="100%" stopColor={theme.stroke} stopOpacity="0.02" />
           </linearGradient>
-          <linearGradient ref={rayGradRef} id={`ray-${safeId}`} x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor={theme.stroke} stopOpacity="0.25" />
-            <stop offset="70%" stopColor={theme.stroke} stopOpacity="0.95" />
-            <stop offset="100%" stopColor={theme.crest} stopOpacity="1" />
+          <linearGradient id={`ray-${safeId}`} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop ref={rayStop1Ref} offset="0%" stopColor={theme.stroke} stopOpacity="0.25" />
+            <stop ref={rayStop2Ref} offset="70%" stopColor={theme.stroke} stopOpacity="0.95" />
+            <stop ref={rayStop3Ref} offset="100%" stopColor={theme.crest} stopOpacity="1" />
           </linearGradient>
         </defs>
         <path ref={areaPathRef} d={initialPaths.areaD} fill={`url(#area-${safeId})`} />
@@ -368,7 +463,7 @@ export function MonitorSparkline({
           d={initialPaths.lineD}
           fill="none"
           stroke={healthState === "down" ? theme.stroke : `url(#ray-${safeId})`}
-          strokeWidth={healthState === "degraded" ? "2.1" : "1.9"}
+          strokeWidth={healthState === "degraded" ? "2.2" : "1.95"}
           strokeLinecap="round"
           strokeLinejoin="round"
           strokeDasharray={healthState === "down" ? "6 4" : undefined}
@@ -379,7 +474,7 @@ export function MonitorSparkline({
           cy={initialPaths.lastY}
           r={2.8}
           fill={theme.stroke}
-          opacity="0.8"
+          opacity="0.85"
         />
         <circle
           ref={beaconDotRef}
