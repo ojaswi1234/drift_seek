@@ -231,25 +231,77 @@ function buildMarkdownSummary({
   return lines.join('\n') + '\n';
 }
 
-function sendResults(apiUrl, payloadStr) {
+async function fetchGitHubOidcToken(audience) {
+  const reqUrl = (process.env.ACTIONS_ID_TOKEN_REQUEST_URL || '').trim();
+  const reqToken = (process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN || '').trim();
+  if (!reqUrl || !reqToken) return '';
+
+  const target = new URL(reqUrl);
+  target.searchParams.set('audience', audience);
+  const client = target.protocol === 'https:' ? https : http;
+
+  return new Promise((resolve) => {
+    const req = client.request(
+      target.toString(),
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${reqToken}`,
+          Accept: 'application/json; api-version=2.0',
+        },
+        timeout: 8000,
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (chunk) => {
+          body += chunk;
+        });
+        res.on('end', () => {
+          if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
+            try {
+              const parsed = JSON.parse(body);
+              resolve(typeof parsed?.value === 'string' ? parsed.value : '');
+              return;
+            } catch {
+              // ignore
+            }
+          }
+          resolve('');
+        });
+      }
+    );
+    req.on('error', () => resolve(''));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve('');
+    });
+    req.end();
+  });
+}
+
+async function sendResults(apiUrl, payloadStr) {
+  if (!apiUrl) {
+    console.log('No API URL provided, skipping reporting results.');
+    return;
+  }
+
+  const url = new URL(apiUrl);
+  const headers = {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(payloadStr),
+  };
+
+  const apiToken = (process.env.SEEK_API_TOKEN || '').trim();
+  if (apiToken) {
+    headers['x-seek-api-token'] = apiToken;
+  } else {
+    const oidcToken = await fetchGitHubOidcToken(url.origin);
+    if (oidcToken) {
+      headers.authorization = `Bearer ${oidcToken}`;
+    }
+  }
+
   return new Promise((resolve, reject) => {
-    if (!apiUrl) {
-      console.log('No API URL provided, skipping reporting results.');
-      resolve();
-      return;
-    }
-
-    const url = new URL(apiUrl);
-    const headers = {
-      'Content-Type': 'application/json',
-      'Content-Length': Buffer.byteLength(payloadStr),
-    };
-
-    const apiToken = (process.env.SEEK_API_TOKEN || '').trim();
-    if (apiToken) {
-      headers['x-seek-api-token'] = apiToken;
-    }
-
     const client = url.protocol === 'https:' ? https : http;
     const reqPost = client.request(
       {

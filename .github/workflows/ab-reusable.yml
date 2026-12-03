@@ -1,0 +1,180 @@
+name: DriftSeek Reusable A/B Runner
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        required: false
+        type: string
+        default: ''
+      target_repo:
+        required: true
+        type: string
+      baseline_branch:
+        required: true
+        type: string
+      candidate_branch:
+        required: true
+        type: string
+      seek_api_url:
+        required: true
+        type: string
+      gate_mode:
+        required: false
+        type: string
+        default: 'regression-guard'
+      platform:
+        required: false
+        type: string
+        default: 'auto'
+      test_path:
+        required: false
+        type: string
+        default: 'auto'
+      app_port:
+        required: false
+        type: string
+        default: ''
+      start_command:
+        required: false
+        type: string
+        default: ''
+      build_command:
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  # Job 1: Isolated benchmark sandbox inside user's own GitHub Actions account (ZERO secrets or OIDC)
+  run-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: {}
+
+    steps:
+      - name: Validate Reusable Workflow Inputs
+        env:
+          INPUT_REPO: ${{ inputs.target_repo }}
+          INPUT_BASE: ${{ inputs.baseline_branch }}
+          INPUT_CAND: ${{ inputs.candidate_branch }}
+          INPUT_API_URL: ${{ inputs.seek_api_url }}
+          INPUT_BUILD_CMD: ${{ inputs.build_command }}
+          INPUT_START_CMD: ${{ inputs.start_command }}
+          INPUT_TEST_PATH: ${{ inputs.test_path }}
+          INPUT_PORT: ${{ inputs.app_port }}
+          INPUT_PLATFORM: ${{ inputs.platform }}
+        run: |
+          node -e '
+            const repoRe = /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/;
+            const branchRe = /^(?!-)(?!.*\.\.)[a-zA-Z0-9_.-]+(\/[a-zA-Z0-9_.-]+)*$/;
+            const cmdRe = /^[a-zA-Z0-9\s._:/=@-]+$/;
+            const pathRe = /^(auto|\/[a-zA-Z0-9_./?=&-]*)$/;
+            const platSet = new Set(["", "auto", "web-backend", "web-frontend", "mobile", "desktop", "library"]);
+            if (!repoRe.test(process.env.INPUT_REPO)) throw new Error("Invalid target_repo");
+            if (!branchRe.test(process.env.INPUT_BASE) || !branchRe.test(process.env.INPUT_CAND)) throw new Error("Invalid branch");
+            new URL(process.env.INPUT_API_URL);
+            if (process.env.INPUT_BUILD_CMD && !cmdRe.test(process.env.INPUT_BUILD_CMD)) throw new Error("Unsafe build_command");
+            if (process.env.INPUT_START_CMD && !cmdRe.test(process.env.INPUT_START_CMD)) throw new Error("Unsafe start_command");
+            if (process.env.INPUT_TEST_PATH && !pathRe.test(process.env.INPUT_TEST_PATH)) throw new Error("Invalid test_path");
+            if (process.env.INPUT_PORT && !/^\d{1,5}$/.test(process.env.INPUT_PORT)) throw new Error("Invalid app_port");
+            if (!platSet.has(process.env.INPUT_PLATFORM || "")) throw new Error("Invalid platform");
+          '
+
+      - name: Checkout DriftSeek Sandbox Scripts
+        uses: actions/checkout@v4
+        with:
+          repository: 'ojaswi1234/drift_seek'
+          path: tools
+          sparse-checkout: |
+            scripts/ab-platform
+          persist-credentials: false
+
+      - name: Checkout Baseline Branch (A)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.target_repo }}
+          ref: ${{ inputs.baseline_branch }}
+          path: baseline
+          persist-credentials: false
+
+      - name: Checkout Candidate Branch (B)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.target_repo }}
+          ref: ${{ inputs.candidate_branch }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Install Load & Browser Benchmark Tools
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm install -g autocannon playwright-core
+
+      - name: Run Isolated Container Benchmarks (A then B)
+        continue-on-error: true
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+          TARGET_REPO: ${{ inputs.target_repo }}
+          BASELINE_BRANCH: ${{ inputs.baseline_branch }}
+          CANDIDATE_BRANCH: ${{ inputs.candidate_branch }}
+          GATE_MODE: ${{ inputs.gate_mode }}
+          PLATFORM_OVERRIDE: ${{ inputs.platform }}
+          TEST_PATH: ${{ inputs.test_path }}
+          APP_PORT: ${{ inputs.app_port }}
+          BUILD_COMMAND: ${{ inputs.build_command }}
+          START_COMMAND: ${{ inputs.start_command }}
+          BASELINE_DIR: ./baseline
+          CANDIDATE_DIR: ./candidate
+          ARTIFACT_DIR: ./ab-artifacts
+          NODE_OPTIONS: --max-old-space-size=1024
+          WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node tools/scripts/ab-platform/run-sandbox.js
+
+      - name: Upload Benchmark JSON Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab-benchmark-results-${{ github.run_id }}
+          path: ./ab-artifacts/*.json
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Job 2: Clean Evaluator with short-lived GitHub OIDC token (zero shared SEEK_API_TOKEN required)
+  evaluate-and-report:
+    needs: run-benchmark
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout DriftSeek Evaluator
+        uses: actions/checkout@v4
+        with:
+          repository: 'ojaswi1234/drift_seek'
+          path: tools
+          sparse-checkout: |
+            scripts/ab-platform
+          persist-credentials: false
+
+      - name: Download Benchmark JSON Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ab-benchmark-results-${{ github.run_id }}
+          path: ./ab-artifacts
+
+      - name: Evaluate Gates & Report Results via OIDC
+        env:
+          EVAL_GITHUB_URL: https://github.com/${{ inputs.target_repo }}
+          RUN_ID: ${{ inputs.run_id }}
+          BASELINE_BRANCH: ${{ inputs.baseline_branch }}
+          CANDIDATE_BRANCH: ${{ inputs.candidate_branch }}
+          GATE_MODE: ${{ inputs.gate_mode }}
+        run: |
+          export EVAL_API_URL="${{ inputs.seek_api_url }}"
+          export EVAL_API_URL="${EVAL_API_URL%/}/api/abtest/results"
+          node tools/scripts/ab-platform/evaluate.js ./ab-artifacts
