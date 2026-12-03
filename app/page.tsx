@@ -14,7 +14,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import LoginBtn from "@/components/login-btn";
-import DevOpsGuardianDiagram from "@/components/landing/DevOpsGuardianDiagram";
+import SpecDriftVisualizer from "@/components/landing/SpecDriftVisualizer";
 import { useSession } from "next-auth/react";
 
 export default function Home() {
@@ -146,17 +146,6 @@ export default function Home() {
 
   return (
     <div className="relative w-full min-h-screen bg-white text-black flex pl-12 sm:pl-16 md:pl-16 lg:pl-18">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 landing-grid-bg opacity-80"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-44 overflow-hidden"
-      >
-        <div className="animate-scan-sweep h-20 w-full bg-gradient-to-b from-transparent via-zinc-900/[0.035] to-transparent" />
-      </div>
-
       <main className="relative z-10 w-full flex flex-col items-center overflow-x-hidden p-6 md:p-12 lg:p-20">
         <h1
           aria-label={text}
@@ -239,7 +228,7 @@ export default function Home() {
           style={{ animationDelay: "0.52s" }}
         />
 
-        <DevOpsGuardianDiagram isAuthenticated={Boolean(session)} />
+        <SpecDriftVisualizer isAuthenticated={Boolean(session)} />
 
         <section
           id="architecture"
