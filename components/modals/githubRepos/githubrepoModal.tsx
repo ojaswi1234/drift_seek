@@ -271,119 +271,120 @@ export default function GithubRepoModal({
 
         {selectedRepoRef ? (
           <form onSubmit={handleStartTest} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-            {selectedRepoRef.private && (
-              <div className="mb-3 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] font-mono text-amber-900 shrink-0">
-                Private repos never run on DriftSeek&apos;s shared runner (zero credential leakage). Make sure{' '}
-                <code>.github/workflows/ab-test.yml</code> exists in your repo.
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
-              <p className="text-xs text-gray-600">
-                Click 2 branches below to compare ({selectedBranches.length}/2 selected).
-              </p>
-              <button
-                type="button"
-                onClick={() => loadBranchesForRepo(selectedRepoRef)}
-                disabled={isLoadingBranches}
-                className="text-xs font-mono text-gray-600 hover:text-black flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw size={12} className={isLoadingBranches ? 'animate-spin' : ''} />
-                Refresh
-              </button>
-            </div>
-
-            {selectedBranches.length > 0 && (
-              <div className="grid grid-cols-2 gap-2 mb-3 shrink-0">
-                <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 min-w-0">
-                  <span className="block text-[10px] font-mono uppercase text-blue-600">
-                    Branch A (Baseline)
-                  </span>
-                  <span className="block text-xs font-mono font-bold text-black truncate">
-                    {selectedBranches[0] || 'Not selected'}
-                  </span>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 space-y-3 scrollbtn">
+              {selectedRepoRef.private && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] font-mono text-amber-900">
+                  Private repos never run on DriftSeek&apos;s shared runner (zero credential leakage). Make sure{' '}
+                  <code>.github/workflows/ab-test.yml</code> exists in your repo.
                 </div>
-                <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 min-w-0">
-                  <span className="block text-[10px] font-mono uppercase text-emerald-600">
-                    Branch B (Candidate)
-                  </span>
-                  <span className="block text-xs font-mono font-bold text-black truncate">
-                    {selectedBranches[1] || 'Click a 2nd branch'}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {branchError && (
-              <div className="mb-3 p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-mono text-red-700 shrink-0">
-                {branchError}
-              </div>
-            )}
-
-            {branches.length > 5 && (
-              <input
-                type="text"
-                aria-label="Filter branches"
-                placeholder="Filter branches..."
-                value={branchSearch}
-                onChange={(e) => setBranchSearch(e.target.value)}
-                className="w-full mb-3 px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none text-black bg-white shrink-0"
-              />
-            )}
-
-            <div className="flex-1 min-h-[140px] overflow-y-auto overscroll-contain space-y-2 pr-1 scrollbtn">
-              {isLoadingBranches ? (
-                <div className="flex flex-col items-center justify-center py-10 text-gray-500">
-                  <div className="w-8 h-8 border-4 border-black border-t-transparent rounded-full animate-spin mb-3" />
-                  <span className="text-xs font-mono uppercase tracking-wider">Loading branches...</span>
-                </div>
-              ) : filteredBranches.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-8 text-gray-500 border-2 border-dashed border-gray-200 rounded-lg">
-                  <GitBranch className="w-8 h-8 mb-2 opacity-50" />
-                  <p className="text-sm">No branches available</p>
-                </div>
-              ) : (
-                filteredBranches.map((branch) => {
-                  const idx = selectedBranches.indexOf(branch.name);
-                  const isBaseline = idx === 0;
-                  const isCandidate = idx === 1;
-                  const isSelected = idx !== -1;
-
-                  return (
-                    <button
-                      type="button"
-                      key={branch.name}
-                      onClick={() => handleBranchClick(branch.name)}
-                      className={`w-full p-2.5 border rounded-lg transition-all text-left flex items-center justify-between gap-2 cursor-pointer ${
-                        isSelected
-                          ? 'border-black bg-zinc-50 font-semibold'
-                          : 'border-gray-200 hover:border-gray-400 bg-white'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <GitBranch
-                          size={15}
-                          className={isSelected ? 'text-black shrink-0' : 'text-gray-400 shrink-0'}
-                        />
-                        <span className="font-mono text-sm text-black truncate">{branch.name}</span>
-                      </span>
-                      {isBaseline && (
-                        <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-blue-100 text-blue-700 rounded shrink-0">
-                          Baseline (A)
-                        </span>
-                      )}
-                      {isCandidate && (
-                        <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-emerald-100 text-emerald-700 rounded shrink-0">
-                          Candidate (B)
-                        </span>
-                      )}
-                    </button>
-                  );
-                })
               )}
-            </div>
 
-            <div className="mt-3 pt-3 border-t border-gray-100 space-y-2.5 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-gray-600">
+                  Click 2 branches below to compare ({selectedBranches.length}/2 selected).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => loadBranchesForRepo(selectedRepoRef)}
+                  disabled={isLoadingBranches}
+                  className="text-xs font-mono text-gray-600 hover:text-black flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw size={12} className={isLoadingBranches ? 'animate-spin' : ''} />
+                  Refresh
+                </button>
+              </div>
+
+              {selectedBranches.length > 0 && (
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 min-w-0">
+                    <span className="block text-[10px] font-mono uppercase text-blue-600">
+                      Branch A (Baseline)
+                    </span>
+                    <span className="block text-xs font-mono font-bold text-black truncate">
+                      {selectedBranches[0] || 'Not selected'}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 min-w-0">
+                    <span className="block text-[10px] font-mono uppercase text-emerald-600">
+                      Branch B (Candidate)
+                    </span>
+                    <span className="block text-xs font-mono font-bold text-black truncate">
+                      {selectedBranches[1] || 'Click a 2nd branch'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {branchError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs font-mono text-red-700">
+                  {branchError}
+                </div>
+              )}
+
+              {branches.length > 5 && (
+                <input
+                  type="text"
+                  aria-label="Filter branches"
+                  placeholder="Filter branches..."
+                  value={branchSearch}
+                  onChange={(e) => setBranchSearch(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none text-black bg-white"
+                />
+              )}
+
+              <div className="max-h-52 min-h-[120px] overflow-y-auto overscroll-contain space-y-2 pr-1 scrollbtn">
+                {isLoadingBranches ? (
+                  <div className="flex flex-col items-center justify-center py-10 text-gray-500">
+                    <div className="w-8 h-8 border-4 border-black border-t-transparent rounded-full animate-spin mb-3" />
+                    <span className="text-xs font-mono uppercase tracking-wider">Loading branches...</span>
+                  </div>
+                ) : filteredBranches.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-8 text-gray-500 border-2 border-dashed border-gray-200 rounded-lg">
+                    <GitBranch className="w-8 h-8 mb-2 opacity-50" />
+                    <p className="text-sm">No branches available</p>
+                  </div>
+                ) : (
+                  filteredBranches.map((branch) => {
+                    const idx = selectedBranches.indexOf(branch.name);
+                    const isBaseline = idx === 0;
+                    const isCandidate = idx === 1;
+                    const isSelected = idx !== -1;
+
+                    return (
+                      <button
+                        type="button"
+                        key={branch.name}
+                        onClick={() => handleBranchClick(branch.name)}
+                        className={`w-full p-2.5 border rounded-lg transition-all text-left flex items-center justify-between gap-2 cursor-pointer ${
+                          isSelected
+                            ? 'border-black bg-zinc-50 font-semibold'
+                            : 'border-gray-200 hover:border-gray-400 bg-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <GitBranch
+                            size={15}
+                            className={isSelected ? 'text-black shrink-0' : 'text-gray-400 shrink-0'}
+                          />
+                          <span className="font-mono text-sm text-black truncate">{branch.name}</span>
+                        </span>
+                        {isBaseline && (
+                          <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-blue-100 text-blue-700 rounded shrink-0">
+                            Baseline (A)
+                          </span>
+                        )}
+                        {isCandidate && (
+                          <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-emerald-100 text-emerald-700 rounded shrink-0">
+                            Candidate (B)
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-gray-100 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-mono uppercase text-gray-500">Gate:</span>
@@ -519,6 +520,7 @@ export default function GithubRepoModal({
                   </div>
                 </div>
               )}
+              </div>
             </div>
 
             <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap justify-between gap-3 shrink-0">
