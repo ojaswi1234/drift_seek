@@ -46,6 +46,12 @@ type MetricSet = {
   bootTimeMs?: number;
   bundleSizeKb?: number;
   tailRatio?: number;
+  lcpMs?: number;
+  fcpMs?: number;
+  cls?: number;
+  tbtMs?: number;
+  jsHeapMb?: number;
+  artifactSizeKb?: number;
 };
 
 type TestMetrics = {
@@ -54,6 +60,8 @@ type TestMetrics = {
   baselineBranch?: string;
   candidateBranch?: string;
   detectedStack?: string;
+  platform?: string;
+  benchmarkMode?: "http" | "browser" | "artifact" | "desktop";
   gateMode?: "regression-guard" | "strict-speedup";
   testPath?: string;
   failureReason?: string;
@@ -105,6 +113,8 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
         baselineBranch: "baseline",
         candidateBranch: "candidate",
         detectedStack: "",
+        platform: "",
+        benchmarkMode: "http" as const,
         gateMode: "regression-guard",
         testPath: "/",
         failureReason: "",
@@ -124,6 +134,12 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
           bootTimeMs: 0,
           bundleSizeKb: 0,
           tailRatio: 0,
+          lcpMs: 0,
+          fcpMs: 0,
+          cls: 0,
+          tbtMs: 0,
+          jsHeapMb: 0,
+          artifactSizeKb: 0,
         },
         candidate: {
           requestsPerSecond: 0,
@@ -140,6 +156,12 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
           bootTimeMs: 0,
           bundleSizeKb: 0,
           tailRatio: 0,
+          lcpMs: 0,
+          fcpMs: 0,
+          cls: 0,
+          tbtMs: 0,
+          jsHeapMb: 0,
+          artifactSizeKb: 0,
         },
         passed: false,
       };
@@ -161,6 +183,12 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
       bootTimeMs: Number(metrics.baselineMetrics?.bootTimeMs || 0),
       bundleSizeKb: Number(metrics.baselineMetrics?.bundleSizeKb || 0),
       tailRatio: Number(metrics.baselineMetrics?.tailRatio || 0),
+      lcpMs: Number(metrics.baselineMetrics?.lcpMs || 0),
+      fcpMs: Number(metrics.baselineMetrics?.fcpMs || 0),
+      cls: Number(metrics.baselineMetrics?.cls || 0),
+      tbtMs: Number(metrics.baselineMetrics?.tbtMs || 0),
+      jsHeapMb: Number(metrics.baselineMetrics?.jsHeapMb || 0),
+      artifactSizeKb: Number(metrics.baselineMetrics?.artifactSizeKb || 0),
     };
 
     const candidate = {
@@ -178,6 +206,12 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
       bootTimeMs: Number(metrics.candidateMetrics?.bootTimeMs || 0),
       bundleSizeKb: Number(metrics.candidateMetrics?.bundleSizeKb || 0),
       tailRatio: Number(metrics.candidateMetrics?.tailRatio || 0),
+      lcpMs: Number(metrics.candidateMetrics?.lcpMs || 0),
+      fcpMs: Number(metrics.candidateMetrics?.fcpMs || 0),
+      cls: Number(metrics.candidateMetrics?.cls || 0),
+      tbtMs: Number(metrics.candidateMetrics?.tbtMs || 0),
+      jsHeapMb: Number(metrics.candidateMetrics?.jsHeapMb || 0),
+      artifactSizeKb: Number(metrics.candidateMetrics?.artifactSizeKb || 0),
     };
 
     const parsedDate = data.testedAt ? new Date(data.testedAt) : null;
@@ -194,6 +228,8 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
       baselineBranch: metrics.baselineBranch || "baseline",
       candidateBranch: metrics.candidateBranch || "candidate",
       detectedStack: metrics.detectedStack || "",
+      platform: metrics.platform || "",
+      benchmarkMode: metrics.benchmarkMode || "http",
       gateMode: metrics.gateMode || "regression-guard",
       testPath: metrics.testPath || "/",
       failureReason: metrics.failureReason || "",
@@ -288,6 +324,53 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
     normalized.baseline.successRate,
     normalized.candidate.successRate
   );
+  const isArtifactMode =
+    normalized.benchmarkMode === "artifact" || normalized.benchmarkMode === "desktop";
+  const hasWebVitals =
+    normalized.baseline.lcpMs > 0 ||
+    normalized.candidate.lcpMs > 0 ||
+    normalized.baseline.fcpMs > 0 ||
+    normalized.candidate.fcpMs > 0;
+  const artifactDelta = percentDelta(
+    normalized.baseline.artifactSizeKb,
+    normalized.candidate.artifactSizeKb
+  );
+  const buildTimeDelta = percentDelta(
+    normalized.baseline.buildTimeMs,
+    normalized.candidate.buildTimeMs
+  );
+  const ramDelta = percentDelta(
+    normalized.baseline.peakMemoryMb,
+    normalized.candidate.peakMemoryMb
+  );
+  const bootDelta = percentDelta(normalized.baseline.bootTimeMs, normalized.candidate.bootTimeMs);
+  const artifactChartData = {
+    labels: ["Build Time (s)", "Artifact Size (MB)", "Peak RAM (MB)", "Bundle Size (KB)"],
+    datasets: [
+      {
+        label: normalized.baselineBranch,
+        data: [
+          Number((normalized.baseline.buildTimeMs / 1000).toFixed(2)),
+          Number((normalized.baseline.artifactSizeKb / 1024).toFixed(2)),
+          normalized.baseline.peakMemoryMb,
+          normalized.baseline.bundleSizeKb,
+        ],
+        backgroundColor: "rgba(2, 132, 199, 0.75)",
+        borderRadius: 8,
+      },
+      {
+        label: normalized.candidateBranch,
+        data: [
+          Number((normalized.candidate.buildTimeMs / 1000).toFixed(2)),
+          Number((normalized.candidate.artifactSizeKb / 1024).toFixed(2)),
+          normalized.candidate.peakMemoryMb,
+          normalized.candidate.bundleSizeKb,
+        ],
+        backgroundColor: "rgba(22, 163, 74, 0.75)",
+        borderRadius: 8,
+      },
+    ],
+  };
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
@@ -315,6 +398,11 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-gray-200 bg-gray-50">
                 <GitBranch size={13} /> {normalized.candidateBranch}
               </span>
+              {normalized.platform && (
+                <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 uppercase">
+                  {normalized.platform}
+                </span>
+              )}
               {normalized.detectedStack && (
                 <span className="px-2 py-0.5 rounded bg-zinc-900 text-white">
                   {normalized.detectedStack}
@@ -377,82 +465,149 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
             </div>
           )}
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <DeltaStatCard label="RPS Delta" value={`${toFixedSafe(rpsDelta)}%`} positive={rpsDelta >= 0} />
-            <DeltaStatCard
-              label="Avg Latency Delta"
-              value={`${toFixedSafe(avgLatencyDelta)}%`}
-              positive={avgLatencyDelta <= 0}
-            />
-            <DeltaStatCard
-              label="P99 Latency Delta"
-              value={`${toFixedSafe(p99Delta)}%`}
-              positive={p99Delta <= 0}
-            />
-            <DeltaStatCard
-              label="Success Rate Delta"
-              value={`${toFixedSafe(successDelta)}%`}
-              positive={successDelta >= 0}
-            />
-          </div>
+          {isArtifactMode ? (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <DeltaStatCard
+                label="Artifact Size Delta"
+                value={`${toFixedSafe(artifactDelta)}%`}
+                positive={artifactDelta <= 10}
+              />
+              <DeltaStatCard
+                label="Build Time Delta"
+                value={`${toFixedSafe(buildTimeDelta)}%`}
+                positive={buildTimeDelta <= 15}
+              />
+              <DeltaStatCard
+                label="Peak RAM Delta"
+                value={`${toFixedSafe(ramDelta)}%`}
+                positive={ramDelta <= 15}
+              />
+              <DeltaStatCard
+                label="Cold Launch / Run"
+                value={
+                  normalized.candidate.bootTimeMs > 0
+                    ? `${Math.round(normalized.candidate.bootTimeMs)} ms`
+                    : `${toFixedSafe(bootDelta)}%`
+                }
+                positive={bootDelta <= 15}
+              />
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <DeltaStatCard label="RPS Delta" value={`${toFixedSafe(rpsDelta)}%`} positive={rpsDelta >= 0} />
+                <DeltaStatCard
+                  label="Avg Latency Delta"
+                  value={`${toFixedSafe(avgLatencyDelta)}%`}
+                  positive={avgLatencyDelta <= 0}
+                />
+                <DeltaStatCard
+                  label="P99 Latency Delta"
+                  value={`${toFixedSafe(p99Delta)}%`}
+                  positive={p99Delta <= 0}
+                />
+                <DeltaStatCard
+                  label="Success Rate Delta"
+                  value={`${toFixedSafe(successDelta)}%`}
+                  positive={successDelta >= 0}
+                />
+              </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <DeltaStatCard
-              label="Peak RAM"
-              value={
-                normalized.candidate.peakMemoryMb > 0
-                  ? `${toFixedSafe(normalized.candidate.peakMemoryMb)} MB`
-                  : "N/A"
-              }
-              positive={
-                normalized.baseline.peakMemoryMb <= 0 ||
-                normalized.candidate.peakMemoryMb <= normalized.baseline.peakMemoryMb * 1.15
-              }
-            />
-            <DeltaStatCard
-              label="Avg CPU"
-              value={
-                normalized.candidate.avgCpuPercent > 0
-                  ? `${toFixedSafe(normalized.candidate.avgCpuPercent)}%`
-                  : "N/A"
-              }
-              positive={
-                normalized.baseline.avgCpuPercent <= 0 ||
-                normalized.candidate.avgCpuPercent <= normalized.baseline.avgCpuPercent * 1.15
-              }
-            />
-            <DeltaStatCard
-              label="Cold Boot"
-              value={
-                normalized.candidate.bootTimeMs > 0
-                  ? `${Math.round(normalized.candidate.bootTimeMs)} ms`
-                  : "N/A"
-              }
-              positive={
-                normalized.baseline.bootTimeMs <= 0 ||
-                normalized.candidate.bootTimeMs <= normalized.baseline.bootTimeMs * 1.15
-              }
-            />
-            <DeltaStatCard
-              label="Payload Parity"
-              value={
-                normalized.candidate.avgBytesPerReq > 0
-                  ? `${Math.round(normalized.candidate.avgBytesPerReq)} B`
-                  : "N/A"
-              }
-              positive={
-                normalized.baseline.avgBytesPerReq <= 64 ||
-                normalized.candidate.avgBytesPerReq >= normalized.baseline.avgBytesPerReq * 0.25
-              }
-            />
-          </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <DeltaStatCard
+                  label="Peak RAM"
+                  value={
+                    normalized.candidate.peakMemoryMb > 0
+                      ? `${toFixedSafe(normalized.candidate.peakMemoryMb)} MB`
+                      : "N/A"
+                  }
+                  positive={
+                    normalized.baseline.peakMemoryMb <= 0 ||
+                    normalized.candidate.peakMemoryMb <= normalized.baseline.peakMemoryMb * 1.15
+                  }
+                />
+                <DeltaStatCard
+                  label="Avg CPU"
+                  value={
+                    normalized.candidate.avgCpuPercent > 0
+                      ? `${toFixedSafe(normalized.candidate.avgCpuPercent)}%`
+                      : "N/A"
+                  }
+                  positive={
+                    normalized.baseline.avgCpuPercent <= 0 ||
+                    normalized.candidate.avgCpuPercent <= normalized.baseline.avgCpuPercent * 1.15
+                  }
+                />
+                <DeltaStatCard
+                  label="Cold Boot"
+                  value={
+                    normalized.candidate.bootTimeMs > 0
+                      ? `${Math.round(normalized.candidate.bootTimeMs)} ms`
+                      : "N/A"
+                  }
+                  positive={
+                    normalized.baseline.bootTimeMs <= 0 ||
+                    normalized.candidate.bootTimeMs <= normalized.baseline.bootTimeMs * 1.15
+                  }
+                />
+                <DeltaStatCard
+                  label="Payload Parity"
+                  value={
+                    normalized.candidate.avgBytesPerReq > 0
+                      ? `${Math.round(normalized.candidate.avgBytesPerReq)} B`
+                      : "N/A"
+                  }
+                  positive={
+                    normalized.baseline.avgBytesPerReq <= 64 ||
+                    normalized.candidate.avgBytesPerReq >= normalized.baseline.avgBytesPerReq * 0.25
+                  }
+                />
+              </div>
 
-          <div className="grid lg:grid-cols-2 gap-6">
+              {hasWebVitals && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <DeltaStatCard
+                    label="Web Vitals LCP"
+                    value={`${Math.round(normalized.candidate.lcpMs)} ms`}
+                    positive={
+                      normalized.baseline.lcpMs <= 0 ||
+                      normalized.candidate.lcpMs <= normalized.baseline.lcpMs * 1.15
+                    }
+                  />
+                  <DeltaStatCard
+                    label="Web Vitals FCP"
+                    value={`${Math.round(normalized.candidate.fcpMs)} ms`}
+                    positive={
+                      normalized.baseline.fcpMs <= 0 ||
+                      normalized.candidate.fcpMs <= normalized.baseline.fcpMs * 1.15
+                    }
+                  />
+                  <DeltaStatCard
+                    label="Layout Shift (CLS)"
+                    value={toFixedSafe(normalized.candidate.cls, 3)}
+                    positive={normalized.candidate.cls <= Math.max(normalized.baseline.cls + 0.05, 0.1)}
+                  />
+                  <DeltaStatCard
+                    label="Blocking Time (TBT)"
+                    value={`${Math.round(normalized.candidate.tbtMs)} ms`}
+                    positive={
+                      normalized.baseline.tbtMs <= 0 ||
+                      normalized.candidate.tbtMs <= normalized.baseline.tbtMs * 1.25
+                    }
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          {isArtifactMode ? (
             <section className="bg-gray-50 border border-gray-200 rounded-xl p-5">
-              <h3 className="font-bold text-gray-800 mb-4">Latency Breakdown (ms)</h3>
+              <h3 className="font-bold text-gray-800 mb-4">
+                Build, Artifact &amp; Resource Breakdown
+              </h3>
               <div className="h-[320px]">
                 <Bar
-                  data={latencyBarData}
+                  data={artifactChartData}
                   options={{
                     responsive: true,
                     maintainAspectRatio: false,
@@ -461,28 +616,44 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
                 />
               </div>
             </section>
+          ) : (
+            <div className="grid lg:grid-cols-2 gap-6">
+              <section className="bg-gray-50 border border-gray-200 rounded-xl p-5">
+                <h3 className="font-bold text-gray-800 mb-4">Latency Breakdown (ms)</h3>
+                <div className="h-[320px]">
+                  <Bar
+                    data={latencyBarData}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      plugins: { legend: { position: "bottom" } },
+                    }}
+                  />
+                </div>
+              </section>
 
-            <section className="bg-gray-50 border border-gray-200 rounded-xl p-5">
-              <h3 className="font-bold text-gray-800 mb-4">Normalized Performance Profile</h3>
-              <div className="h-[320px]">
-                <Radar
-                  data={radarData}
-                  options={{
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    scales: {
-                      r: {
-                        beginAtZero: true,
-                        max: 100,
-                        ticks: { backdropColor: "transparent" },
+              <section className="bg-gray-50 border border-gray-200 rounded-xl p-5">
+                <h3 className="font-bold text-gray-800 mb-4">Normalized Performance Profile</h3>
+                <div className="h-[320px]">
+                  <Radar
+                    data={radarData}
+                    options={{
+                      responsive: true,
+                      maintainAspectRatio: false,
+                      scales: {
+                        r: {
+                          beginAtZero: true,
+                          max: 100,
+                          ticks: { backdropColor: "transparent" },
+                        },
                       },
-                    },
-                    plugins: { legend: { position: "bottom" } },
-                  }}
-                />
-              </div>
-            </section>
-          </div>
+                      plugins: { legend: { position: "bottom" } },
+                    }}
+                  />
+                </div>
+              </section>
+            </div>
+          )}
 
           <section className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
             <table className="w-full text-sm text-gray-900">
@@ -495,6 +666,8 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
                 </tr>
               </thead>
               <tbody>
+                {!isArtifactMode && (
+                  <>
                 <MetricRow
                   label="Requests Per Second"
                   baseline={normalized.baseline.requestsPerSecond}
@@ -551,6 +724,58 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
                   unit="x"
                   invertGoal
                 />
+                  </>
+                )}
+                {hasWebVitals && (
+                  <>
+                    <MetricRow
+                      label="Largest Contentful Paint (LCP)"
+                      baseline={normalized.baseline.lcpMs}
+                      candidate={normalized.candidate.lcpMs}
+                      unit="ms"
+                      invertGoal
+                    />
+                    <MetricRow
+                      label="First Contentful Paint (FCP)"
+                      baseline={normalized.baseline.fcpMs}
+                      candidate={normalized.candidate.fcpMs}
+                      unit="ms"
+                      invertGoal
+                    />
+                    <MetricRow
+                      label="Cumulative Layout Shift (CLS)"
+                      baseline={normalized.baseline.cls}
+                      candidate={normalized.candidate.cls}
+                      unit=""
+                      invertGoal
+                    />
+                    <MetricRow
+                      label="Total Blocking Time (TBT)"
+                      baseline={normalized.baseline.tbtMs}
+                      candidate={normalized.candidate.tbtMs}
+                      unit="ms"
+                      invertGoal
+                    />
+                    <MetricRow
+                      label="Browser JS Heap"
+                      baseline={normalized.baseline.jsHeapMb}
+                      candidate={normalized.candidate.jsHeapMb}
+                      unit="MB"
+                      invertGoal
+                    />
+                  </>
+                )}
+                {(isArtifactMode ||
+                  normalized.baseline.artifactSizeKb > 0 ||
+                  normalized.candidate.artifactSizeKb > 0) && (
+                  <MetricRow
+                    label="Artifact / Package Size"
+                    baseline={normalized.baseline.artifactSizeKb}
+                    candidate={normalized.candidate.artifactSizeKb}
+                    unit="KB"
+                    invertGoal
+                  />
+                )}
                 <MetricRow
                   label="Peak Memory (RAM)"
                   baseline={normalized.baseline.peakMemoryMb}
@@ -586,13 +811,15 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
                   unit="KB"
                   invertGoal
                 />
-                <MetricRow
-                  label="Avg Payload / Req"
-                  baseline={normalized.baseline.avgBytesPerReq}
-                  candidate={normalized.candidate.avgBytesPerReq}
-                  unit="B"
-                  invertGoal={false}
-                />
+                {!isArtifactMode && (
+                  <MetricRow
+                    label="Avg Payload / Req"
+                    baseline={normalized.baseline.avgBytesPerReq}
+                    candidate={normalized.candidate.avgBytesPerReq}
+                    unit="B"
+                    invertGoal={false}
+                  />
+                )}
               </tbody>
             </table>
           </section>

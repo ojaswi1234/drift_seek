@@ -80,25 +80,29 @@ export default function PipelinesPage() {
           <summary className="px-5 py-3.5 cursor-pointer select-none flex items-center justify-between text-xs font-mono uppercase tracking-wider text-gray-800 hover:bg-gray-50 rounded-xl">
             <span>GitHub PR Automation &amp; .driftseek.yml Setup Guide</span>
             <span className="text-[11px] text-gray-500 normal-case font-sans">
-              PR Benchmark Gate + Multi-Factor Guards (RAM, Boot, P99, Payload Parity)
+              Web, Mobile, Desktop &amp; PR Benchmark Gate (Vitals, RAM, Artifact Size, Boot, P99)
             </span>
           </summary>
           <div className="px-5 pb-5 pt-3 border-t border-gray-100 grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs text-gray-600">
             <div>
-              <p className="font-semibold text-gray-900 mb-1.5">1. Optional Repo Config (.driftseek.yml)</p>
+              <p className="font-semibold text-gray-900 mb-1.5">1. Multi-Platform .driftseek.yml Config</p>
               <p className="mb-2">
-                Commit a <code className="px-1 py-0.5 bg-gray-100 rounded">.driftseek.yml</code> file at your repository root to customize route probing, tolerances, and build/start commands per PR:
+                Supports <code className="px-1 py-0.5 bg-gray-100 rounded">web-backend</code>,{" "}
+                <code className="px-1 py-0.5 bg-gray-100 rounded">web-frontend</code> (Chromium Web Vitals),{" "}
+                <code className="px-1 py-0.5 bg-gray-100 rounded">mobile</code> (Flutter / RN / Expo / Android), and{" "}
+                <code className="px-1 py-0.5 bg-gray-100 rounded">desktop</code> (Electron / Tauri).
               </p>
-              <pre className="p-3 rounded-lg bg-zinc-950 text-zinc-100 font-mono text-[11px] overflow-x-auto leading-relaxed">{`test_path: /api/health
-port: 3000
+              <pre className="p-3 rounded-lg bg-zinc-950 text-zinc-100 font-mono text-[11px] overflow-x-auto leading-relaxed">{`platform: auto
+test_path: /api/health
 gate_mode: regression-guard
 max_memory_delta_percent: 35
-max_p99_delta_percent: 15`}</pre>
+max_artifact_delta_percent: 15
+max_lcp_delta_percent: 25`}</pre>
             </div>
             <div>
               <p className="font-semibold text-gray-900 mb-1.5">2. Automated Pull Request Gate (.github/workflows/ab-pr-gate.yml)</p>
               <p className="mb-2">
-                Every same-repo Pull Request runs two isolated jobs: an untrusted secret-free benchmark sandbox (<code className="px-1 py-0.5 bg-gray-100 rounded">permissions: {}</code>) measuring RPS, P99, Peak RAM, Avg CPU, Cold Boot, Bundle KB, and Payload Parity, followed by an evaluator that posts a Markdown comparison table directly on the PR.
+                Every same-repo Pull Request runs two isolated jobs: an untrusted secret-free benchmark sandbox (<code className="px-1 py-0.5 bg-gray-100 rounded">permissions: {}</code>) measuring HTTP load + Browser Web Vitals or Mobile/Desktop build &amp; artifact size, Peak RAM, CPU, and Cold Boot, then posts a Markdown comparison table directly on the PR.
               </p>
               <p className="text-[11px] text-gray-500">
                 To also sync PR gate runs into this dashboard, configure repository variable <code className="px-1 py-0.5 bg-gray-100 rounded">SEEK_API_URL</code> and secret <code className="px-1 py-0.5 bg-gray-100 rounded">SEEK_API_TOKEN</code>. Fork PRs are skipped automatically for secret safety.
@@ -170,6 +174,11 @@ max_p99_delta_percent: 15`}</pre>
                       {item.metrics?.candidateBranch || "candidate"}
                     </p>
                     <div className="flex flex-wrap gap-1.5 mb-3">
+                      {item.metrics?.platform && (
+                        <span className="px-2 py-0.5 text-[10px] font-mono bg-blue-50 text-blue-700 rounded uppercase">
+                          {item.metrics.platform}
+                        </span>
+                      )}
                       {item.metrics?.detectedStack && (
                         <span className="px-2 py-0.5 text-[10px] font-mono bg-zinc-100 text-zinc-700 rounded">
                           {item.metrics.detectedStack}

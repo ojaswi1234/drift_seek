@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from 'react';
-import { GitFork, Star, Lock, X, GitBranch, Play, RefreshCw, Sliders, Plus, Trash2, Shield } from 'lucide-react';
+import { GitFork, Star, Lock, X, GitBranch, Play, RefreshCw, Sliders, Plus, Trash2, Shield, Sparkles, Layers } from 'lucide-react';
+import type { ABPlatformOption, RepoInspectResult } from '@/lib/abtest/repoInspector';
 
 export interface GitHubRepo {
   id: number;
@@ -20,6 +21,7 @@ export interface RuntimeEnvVar {
 
 export interface ABTestTriggerOptions {
   gateMode: 'regression-guard' | 'strict-speedup';
+  platform?: ABPlatformOption;
   testPath?: string;
   port?: number;
   buildCommand?: string;
@@ -62,6 +64,9 @@ export default function GithubRepoModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [gateMode, setGateMode] = useState<'regression-guard' | 'strict-speedup'>('regression-guard');
+  const [platform, setPlatform] = useState<ABPlatformOption>('auto');
+  const [inspectResult, setInspectResult] = useState<RepoInspectResult | null>(null);
+  const [isInspecting, setIsInspecting] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [testPath, setTestPath] = useState('auto');
   const [portInput, setPortInput] = useState('');
@@ -71,10 +76,14 @@ export default function GithubRepoModal({
 
   const backdropPointerDownRef = useRef(false);
   const branchFetchAbortRef = useRef<AbortController | null>(null);
+  const inspectAbortRef = useRef<AbortController | null>(null);
+  const manualPlatformPickedRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) {
       branchFetchAbortRef.current?.abort();
+      inspectAbortRef.current?.abort();
+      manualPlatformPickedRef.current = false;
       setSearchTerm('');
       setBranchSearch('');
       setSelectedRepoRef(null);
@@ -83,6 +92,9 @@ export default function GithubRepoModal({
       setSelectedBranches([]);
       setIsSubmitting(false);
       setGateMode('regression-guard');
+      setPlatform('auto');
+      setInspectResult(null);
+      setIsInspecting(false);
       setShowAdvanced(false);
       setTestPath('auto');
       setPortInput('');
@@ -91,6 +103,46 @@ export default function GithubRepoModal({
       setRuntimeEnv([]);
     }
   }, [isOpen]);
+
+  const baselineBranchForInspect = selectedBranches[0] || '';
+  useEffect(() => {
+    if (!isOpen || !selectedRepoRef || !baselineBranchForInspect) {
+      setInspectResult(null);
+      return;
+    }
+
+    inspectAbortRef.current?.abort();
+    const controller = new AbortController();
+    inspectAbortRef.current = controller;
+    setIsInspecting(true);
+
+    fetch(
+      `/api/abtest/inspect?owner=${encodeURIComponent(selectedRepoRef.owner.login)}&repo=${encodeURIComponent(selectedRepoRef.name)}&branch=${encodeURIComponent(baselineBranchForInspect)}`,
+      { signal: controller.signal, cache: 'no-store' }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || !data.success || inspectAbortRef.current !== controller) return;
+        const parsed: RepoInspectResult = {
+          recommendedPlatform: data.recommendedPlatform || 'auto',
+          summary: data.summary || '',
+          detectedFolders: Array.isArray(data.detectedFolders) ? data.detectedFolders : [],
+          targets: Array.isArray(data.targets) ? data.targets : [],
+        };
+        setInspectResult(parsed);
+        if (!manualPlatformPickedRef.current && parsed.recommendedPlatform) {
+          setPlatform(parsed.recommendedPlatform);
+        }
+      })
+      .catch((err) => {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      })
+      .finally(() => {
+        if (inspectAbortRef.current === controller) {
+          setIsInspecting(false);
+        }
+      });
+  }, [isOpen, selectedRepoRef, baselineBranchForInspect]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -144,17 +196,24 @@ export default function GithubRepoModal({
   };
 
   const handleRepoSelect = (repo: GitHubRepo) => {
+    manualPlatformPickedRef.current = false;
+    setPlatform('auto');
+    setInspectResult(null);
     setSelectedRepoRef(repo);
     loadBranchesForRepo(repo);
   };
 
   const returnToRepoList = () => {
     branchFetchAbortRef.current?.abort();
+    inspectAbortRef.current?.abort();
+    manualPlatformPickedRef.current = false;
     setSelectedRepoRef(null);
     setBranches([]);
     setBranchError(null);
     setSelectedBranches([]);
     setBranchSearch('');
+    setInspectResult(null);
+    setPlatform('auto');
   };
 
   const handleBranchClick = (branchName: string) => {
@@ -204,6 +263,7 @@ export default function GithubRepoModal({
     try {
       await onRunTest(selectedRepoRef.html_url, selectedBranches, {
         gateMode,
+        platform,
         testPath: testPath.trim() && testPath.trim() !== 'auto' ? testPath.trim() : undefined,
         port: parsedPort,
         buildCommand: buildCommand.trim() || undefined,
@@ -385,7 +445,90 @@ export default function GithubRepoModal({
               </div>
 
               <div className="pt-3 border-t border-gray-100 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase text-gray-600 font-semibold">
+                      <Layers size={12} /> Target Platform
+                    </span>
+                    {isInspecting && (
+                      <span className="text-[10px] font-mono text-gray-400 animate-pulse">
+                        Analyzing repo folders...
+                      </span>
+                    )}
+                  </div>
+
+                  {inspectResult?.summary && (
+                    <div className="p-2 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 flex items-start gap-1.5">
+                      <Sparkles size={13} className="text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{inspectResult.summary}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'auto', label: 'Auto Detect' },
+                        { id: 'web-backend', label: 'Web Backend' },
+                        { id: 'web-frontend', label: 'Website / Web' },
+                        { id: 'mobile', label: 'Mobile App' },
+                        { id: 'desktop', label: 'Desktop App' },
+                        { id: 'library', label: 'Library / CLI' },
+                      ] as const
+                    ).map((opt) => {
+                      const detected = inspectResult?.targets.find((t) => t.platform === opt.id);
+                      const isRec =
+                        opt.id !== 'auto' && inspectResult?.recommendedPlatform === opt.id;
+                      const isPicked = platform === opt.id;
+
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            manualPlatformPickedRef.current = true;
+                            setPlatform(opt.id);
+                          }}
+                          title={detected?.reason || opt.label}
+                          className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
+                            isPicked
+                              ? 'border-black bg-zinc-900 text-white shadow-sm'
+                              : detected
+                                ? 'border-gray-300 bg-white hover:border-gray-400 text-gray-900'
+                                : 'border-gray-200 bg-gray-50/70 hover:border-gray-300 text-gray-600'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-mono font-bold truncate">
+                              {opt.label}
+                            </span>
+                            {isRec && (
+                              <span
+                                className={`px-1.5 py-0.5 text-[9px] font-mono uppercase rounded shrink-0 ${
+                                  isPicked
+                                    ? 'bg-emerald-500 text-black font-bold'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                Rec
+                              </span>
+                            )}
+                          </div>
+                          {detected?.folder && (
+                            <span
+                              className={`block text-[10px] font-mono truncate mt-0.5 ${
+                                isPicked ? 'text-zinc-300' : 'text-gray-400'
+                              }`}
+                            >
+                              {detected.folder}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-mono uppercase text-gray-500">Gate:</span>
                   <select

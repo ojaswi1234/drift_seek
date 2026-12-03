@@ -434,6 +434,7 @@ export default function Page() {
           githubUrl,
           branches,
           ...(options?.gateMode ? { gateMode: options.gateMode } : {}),
+          ...(options?.platform ? { platform: options.platform } : {}),
           ...(options?.testPath ? { testPath: options.testPath } : {}),
           ...(options?.port ? { port: options.port } : {}),
           ...(options?.buildCommand ? { buildCommand: options.buildCommand } : {}),
@@ -676,8 +677,13 @@ export default function Page() {
                       </div>
                     </div>
 
-                    {(item.metrics?.detectedStack || item.metrics?.gateMode) && (
+                    {(item.metrics?.platform || item.metrics?.detectedStack || item.metrics?.gateMode) && (
                       <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                        {item.metrics?.platform && (
+                          <span className="px-2 py-0.5 text-[10px] font-mono bg-blue-50 text-blue-700 rounded uppercase">
+                            {item.metrics.platform}
+                          </span>
+                        )}
                         {item.metrics?.detectedStack && (
                           <span className="px-2 py-0.5 text-[10px] font-mono bg-zinc-100 text-zinc-700 rounded">
                             {item.metrics.detectedStack}
