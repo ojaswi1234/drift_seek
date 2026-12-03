@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/db_connect';
 import ABTestLogs from '@/lib/models/ABTestLogs';
 import { ensureABTestIndexes } from '@/lib/abtest/indexes';
+import { purgeEphemeralRuntimeEnv, storeEphemeralRuntimeEnv } from '@/lib/abtest/runtimeEnv';
 import { parseGitHubRepoUrl, triggerABTestSchema } from '@/lib/validation/schemas';
 import { rateLimit, rateLimiters } from '@/lib/rateLimiter';
 import { getGitHubAccessToken, parseJsonBody } from '@/lib/auth/session';
@@ -67,7 +68,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { githubUrl, branches, buildCommand, startCommand, testPath, port, gateMode } =
+    const { githubUrl, branches, buildCommand, startCommand, testPath, port, gateMode, runtimeEnv } =
       validationResult.data;
     const parsedRepo = parseGitHubRepoUrl(githubUrl);
     if (!parsedRepo) {
@@ -153,6 +154,35 @@ export async function POST(req: NextRequest) {
     const resolvedGateMode = gateMode || 'regression-guard';
     const resolvedTestPath = testPath?.trim() || 'auto';
 
+    let hasRuntimeEnv = false;
+    if (Array.isArray(runtimeEnv) && runtimeEnv.length > 0) {
+      if (repoInfo.private) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              'For private repositories running in your own GitHub Actions, configure secrets directly in your repository settings instead of DriftSeek ephemeral env vault.',
+          },
+          { status: 400, headers: rlHeaders }
+        );
+      }
+      try {
+        const storedCount = await storeEphemeralRuntimeEnv(runId, runtimeEnv);
+        hasRuntimeEnv = storedCount > 0;
+      } catch (envErr) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              envErr instanceof Error
+                ? envErr.message
+                : 'Unable to store temporary encrypted runtime env credentials.',
+          },
+          { status: 400, headers: rlHeaders }
+        );
+      }
+    }
+
     await dbConnect();
     await ensureABTestIndexes();
 
@@ -205,6 +235,7 @@ export async function POST(req: NextRequest) {
       seek_api_url: trustedBaseUrl,
       gate_mode: resolvedGateMode,
       test_path: resolvedTestPath,
+      has_runtime_env: hasRuntimeEnv ? 'true' : 'false',
       ...(port ? { app_port: String(port) } : {}),
       ...(buildCommand?.trim() ? { build_command: buildCommand.trim() } : {}),
       ...(startCommand?.trim() ? { start_command: startCommand.trim() } : {}),
@@ -229,6 +260,10 @@ export async function POST(req: NextRequest) {
     if (!dispatchResponse.ok) {
       const errorData = await dispatchResponse.text();
       console.error('Failed to trigger GitHub Action:', errorData);
+
+      if (hasRuntimeEnv) {
+        await purgeEphemeralRuntimeEnv(runId);
+      }
 
       await ABTestLogs.updateOne(
         { ownerEmail: session.user.email, repoKey, 'abTests.runId': runId },

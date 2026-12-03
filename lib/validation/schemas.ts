@@ -127,6 +127,20 @@ export const triggerABTestSchema = z.object({
     .optional(),
   port: z.number().int().min(1).max(65535).optional(),
   gateMode: z.enum(['regression-guard', 'strict-speedup']).optional(),
+  runtimeEnv: z
+    .array(
+      z.object({
+        key: z
+          .string()
+          .trim()
+          .min(1, 'Env key is required')
+          .max(64, 'Env key too long')
+          .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Env key must be alphanumeric/underscore'),
+        value: z.string().max(4096, 'Env value too long'),
+      })
+    )
+    .max(25, 'Maximum 25 temporary runtime environment variables allowed')
+    .optional(),
 });
 
 export const pingMonitorSchema = z

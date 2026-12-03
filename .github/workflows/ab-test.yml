@@ -28,6 +28,10 @@ on:
         description: 'Endpoint path to benchmark (auto or e.g. /health)'
         required: false
         default: 'auto'
+      has_runtime_env:
+        description: 'Whether ephemeral encrypted runtime env credentials exist in vault'
+        required: false
+        default: 'false'
       app_port:
         description: 'Optional application port override'
         required: false
@@ -46,7 +50,7 @@ permissions: {}
 
 jobs:
   # =========================================================================
-  # JOB 1: Untrusted Benchmark Sandbox (NO SECRETS, NO .git CREDENTIALS)
+  # JOB 1: Untrusted Benchmark Sandbox (NO SECRETS EXPOSED TO TARGET CODE)
   # =========================================================================
   run-benchmark:
     runs-on: ubuntu-latest
@@ -75,6 +79,39 @@ jobs:
             if (process.env.INPUT_START_CMD && !cmdRe.test(process.env.INPUT_START_CMD)) throw new Error("Unsafe start_command");
             if (process.env.INPUT_TEST_PATH && !pathRe.test(process.env.INPUT_TEST_PATH)) throw new Error("Invalid test_path");
             if (process.env.INPUT_PORT && !/^\d{1,5}$/.test(process.env.INPUT_PORT)) throw new Error("Invalid app_port");
+          '
+
+      # Fetch single-use ephemeral runtime env BEFORE checking out or running any target repo code.
+      # AB_ENV_FETCH_TOKEN is step-scoped and never enters subsequent steps' environment.
+      - name: Fetch & Mask Ephemeral Runtime Env
+        if: github.event.inputs.has_runtime_env == 'true' && github.event.inputs.run_id != ''
+        env:
+          AB_ENV_FETCH_TOKEN: ${{ secrets.AB_SANDBOX_ENV_FETCH_TOKEN || secrets.SEEK_API_TOKEN }}
+          SEEK_API_URL: ${{ github.event.inputs.seek_api_url }}
+          RUN_ID: ${{ github.event.inputs.run_id }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            async function run() {
+              const baseUrl = process.env.SEEK_API_URL.replace(/\/+$/, "");
+              const res = await fetch(`${baseUrl}/api/abtest/runtime-env?runId=${encodeURIComponent(process.env.RUN_ID)}`, {
+                headers: { "x-ab-env-token": process.env.AB_ENV_FETCH_TOKEN || "" }
+              });
+              if (!res.ok) throw new Error(`Failed to fetch ephemeral env (${res.status})`);
+              const data = await res.json();
+              const envObj = data?.env || {};
+              const lines = [];
+              for (const [k, rawVal] of Object.entries(envObj)) {
+                if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) continue;
+                const val = String(rawVal ?? "").replace(/[\r\n\0]/g, "");
+                if (val) console.log(`::add-mask::${val}`);
+                lines.push(`${k}=${val}`);
+              }
+              const envPath = `/tmp/ab-runtime-${process.env.RUN_ID}.env`;
+              fs.writeFileSync(envPath, lines.join("\n") + "\n", { mode: 0o600 });
+              fs.appendFileSync(process.env.GITHUB_ENV, `RUNTIME_ENV_FILE=${envPath}\n`);
+            }
+            run().catch((err) => { console.error(err.message); process.exit(1); });
           '
 
       - name: Checkout DriftSeek Sandbox Scripts
@@ -120,6 +157,10 @@ jobs:
           WORKFLOW_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node tools/scripts/ab-platform/run-sandbox.js
 
+      - name: Purge Temp Runtime Env File
+        if: always() && env.RUNTIME_ENV_FILE != ''
+        run: rm -f "$RUNTIME_ENV_FILE"
+
       - name: Upload Benchmark JSON Artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -154,14 +195,22 @@ jobs:
       - name: Evaluate Gates & Report Results
         env:
           SEEK_API_TOKEN: ${{ secrets.SEEK_API_TOKEN }}
-          EVAL_API_URL: ${{ github.event.inputs.seek_api_url }}/api/abtest/results
           EVAL_GITHUB_URL: https://github.com/${{ github.event.inputs.target_repo }}
           RUN_ID: ${{ github.event.inputs.run_id }}
           BASELINE_BRANCH: ${{ github.event.inputs.baseline_branch }}
           CANDIDATE_BRANCH: ${{ github.event.inputs.candidate_branch }}
           GATE_MODE: ${{ github.event.inputs.gate_mode }}
         run: |
-          # Normalize trailing slash safely before passing to evaluator
           export EVAL_API_URL="${{ github.event.inputs.seek_api_url }}"
           export EVAL_API_URL="${EVAL_API_URL%/}/api/abtest/results"
           node tools/scripts/ab-platform/evaluate.js ./ab-artifacts
+
+      - name: Guarantee Ephemeral Env Purge on Exit
+        if: always() && github.event.inputs.has_runtime_env == 'true' && github.event.inputs.run_id != ''
+        env:
+          SEEK_API_TOKEN: ${{ secrets.SEEK_API_TOKEN }}
+          SEEK_API_URL: ${{ github.event.inputs.seek_api_url }}
+          RUN_ID: ${{ github.event.inputs.run_id }}
+        run: |
+          curl -sS -X DELETE "${SEEK_API_URL%/}/api/abtest/runtime-env?runId=${RUN_ID}" \
+            -H "x-seek-api-token: ${SEEK_API_TOKEN}" >/dev/null || true

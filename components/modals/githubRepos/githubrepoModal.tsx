@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from 'react';
-import { GitFork, Star, Lock, X, GitBranch, Play, RefreshCw, Sliders } from 'lucide-react';
+import { GitFork, Star, Lock, X, GitBranch, Play, RefreshCw, Sliders, Plus, Trash2, Shield } from 'lucide-react';
 
 export interface GitHubRepo {
   id: number;
@@ -13,12 +13,18 @@ export interface GitHubRepo {
   forks_count: number;
 }
 
+export interface RuntimeEnvVar {
+  key: string;
+  value: string;
+}
+
 export interface ABTestTriggerOptions {
   gateMode: 'regression-guard' | 'strict-speedup';
   testPath?: string;
   port?: number;
   buildCommand?: string;
   startCommand?: string;
+  runtimeEnv?: RuntimeEnvVar[];
 }
 
 interface GitHubBranch {
@@ -61,6 +67,7 @@ export default function GithubRepoModal({
   const [portInput, setPortInput] = useState('');
   const [buildCommand, setBuildCommand] = useState('');
   const [startCommand, setStartCommand] = useState('');
+  const [runtimeEnv, setRuntimeEnv] = useState<RuntimeEnvVar[]>([]);
 
   const backdropPointerDownRef = useRef(false);
   const branchFetchAbortRef = useRef<AbortController | null>(null);
@@ -81,6 +88,7 @@ export default function GithubRepoModal({
       setPortInput('');
       setBuildCommand('');
       setStartCommand('');
+      setRuntimeEnv([]);
     }
   }, [isOpen]);
 
@@ -180,6 +188,17 @@ export default function GithubRepoModal({
       return;
     }
 
+    const cleanedEnv = runtimeEnv
+      .map((row) => ({ key: row.key.trim(), value: row.value }))
+      .filter((row) => row.key.length > 0);
+
+    for (const row of cleanedEnv) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(row.key)) {
+        setBranchError(`Invalid env var name "${row.key}". Use letters, numbers, and underscores only.`);
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     setBranchError(null);
     try {
@@ -189,6 +208,7 @@ export default function GithubRepoModal({
         port: parsedPort,
         buildCommand: buildCommand.trim() || undefined,
         startCommand: startCommand.trim() || undefined,
+        runtimeEnv: cleanedEnv.length > 0 ? cleanedEnv : undefined,
       });
     } catch (err) {
       setBranchError(err instanceof Error ? err.message : 'Failed to start A/B test');
@@ -438,6 +458,64 @@ export default function GithubRepoModal({
                       placeholder="auto-detect from repository"
                       className="w-full px-2 py-1 border border-gray-200 rounded bg-white text-black"
                     />
+                  </div>
+                  <div className="col-span-2 pt-2 border-t border-gray-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1 text-[10px] text-gray-700 uppercase font-bold">
+                        <Shield size={11} /> Ephemeral Runtime Env / Tokens (Auto-Expiring)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRuntimeEnv((prev) =>
+                            prev.length < 25 ? [...prev, { key: '', value: '' }] : prev
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] bg-black text-white rounded cursor-pointer hover:bg-zinc-800"
+                      >
+                        <Plus size={10} /> Add Env
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-gray-500 leading-snug">
+                      AES-256-GCM encrypted with 15-min TTL, masked in logs, single-use read inside container,
+                      and auto-wiped immediately after benchmark completion. Never saved to DB.
+                    </p>
+                    {runtimeEnv.map((row, idx) => (
+                      <div key={idx} className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={row.key}
+                          onChange={(e) =>
+                            setRuntimeEnv((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, key: e.target.value } : item))
+                            )
+                          }
+                          placeholder="KEY (e.g. API_SECRET)"
+                          className="w-2/5 px-2 py-1 border border-gray-200 rounded bg-white text-black text-[11px]"
+                        />
+                        <input
+                          type="password"
+                          value={row.value}
+                          onChange={(e) =>
+                            setRuntimeEnv((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
+                            )
+                          }
+                          placeholder="Masked value"
+                          className="flex-1 px-2 py-1 border border-gray-200 rounded bg-white text-black text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Remove environment variable"
+                          onClick={() =>
+                            setRuntimeEnv((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="p-1 text-gray-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

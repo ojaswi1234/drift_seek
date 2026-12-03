@@ -99,6 +99,7 @@ async function runBranchBenchmark({
   startCommand,
   testPath,
   appPort,
+  runtimeEnvFile,
 }) {
   const cleanDir = `/tmp/ab-src-${label}`;
   const netName = `ab-net-${label}`;
@@ -230,6 +231,9 @@ async function runBranchBenchmark({
       '--cpus=1.5',
     ];
 
+    const hasEnvFile = Boolean(runtimeEnvFile && fs.existsSync(runtimeEnvFile));
+    const envFileFlags = hasEnvFile ? ['--env-file', runtimeEnvFile] : [];
+
     if (spec.mode === 'dockerfile') {
       runCmd('docker', ['build', '-t', imageTag, spec.dockerfileContext]);
       runCmd('docker', [
@@ -243,6 +247,7 @@ async function runBranchBenchmark({
         '-p',
         `127.0.0.1:${hostPort}:${spec.port}`,
         ...commonEnvArgs,
+        ...envFileFlags,
         imageTag,
       ]);
     } else {
@@ -261,6 +266,7 @@ async function runBranchBenchmark({
         '-v',
         `${cleanDir}:/app`,
         ...commonEnvArgs,
+        ...envFileFlags,
         spec.image,
         'sh',
         '-c',
@@ -309,6 +315,7 @@ async function main() {
   const startCommand = process.env.START_COMMAND || '';
   const testPath = process.env.TEST_PATH || 'auto';
   const appPort = process.env.APP_PORT ? Number(process.env.APP_PORT) : undefined;
+  const runtimeEnvFile = (process.env.RUNTIME_ENV_FILE || '').trim();
 
   fs.mkdirSync(artifactDir, { recursive: true });
 
@@ -340,6 +347,7 @@ async function main() {
       startCommand,
       testPath,
       appPort,
+      runtimeEnvFile,
     });
     meta.detectedStack = baseRes.stack || meta.detectedStack;
     meta.testPath = baseRes.testPath || meta.testPath;
@@ -360,6 +368,7 @@ async function main() {
       startCommand,
       testPath,
       appPort,
+      runtimeEnvFile,
     });
     meta.candidateOk = Boolean(candRes.ok);
 
@@ -375,6 +384,10 @@ async function main() {
     fs.writeFileSync(metaOut, JSON.stringify(meta, null, 2));
     console.error('[Sandbox FATAL]', err);
     process.exit(1);
+  } finally {
+    if (runtimeEnvFile) {
+      fs.rmSync(runtimeEnvFile, { force: true });
+    }
   }
 }
 
