@@ -24,6 +24,10 @@ on:
         description: 'Evaluation mode (regression-guard or strict-speedup)'
         required: false
         default: 'regression-guard'
+      platform:
+        description: 'Target platform override (auto, web-backend, web-frontend, mobile, desktop, library)'
+        required: false
+        default: 'auto'
       test_path:
         description: 'Endpoint path to benchmark (auto or e.g. /health)'
         required: false
@@ -66,12 +70,14 @@ jobs:
           INPUT_START_CMD: ${{ github.event.inputs.start_command }}
           INPUT_TEST_PATH: ${{ github.event.inputs.test_path }}
           INPUT_PORT: ${{ github.event.inputs.app_port }}
+          INPUT_PLATFORM: ${{ github.event.inputs.platform }}
         run: |
           node -e '
             const repoRe = /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/;
             const branchRe = /^(?!-)(?!.*\.\.)[a-zA-Z0-9_.-]+(\/[a-zA-Z0-9_.-]+)*$/;
             const cmdRe = /^[a-zA-Z0-9\s._:/=@-]+$/;
             const pathRe = /^(auto|\/[a-zA-Z0-9_./?=&-]*)$/;
+            const platSet = new Set(["", "auto", "web-backend", "web-frontend", "mobile", "desktop", "library"]);
             if (!repoRe.test(process.env.INPUT_REPO)) throw new Error("Invalid target_repo");
             if (!branchRe.test(process.env.INPUT_BASE) || !branchRe.test(process.env.INPUT_CAND)) throw new Error("Invalid branch");
             new URL(process.env.INPUT_API_URL);
@@ -79,6 +85,7 @@ jobs:
             if (process.env.INPUT_START_CMD && !cmdRe.test(process.env.INPUT_START_CMD)) throw new Error("Unsafe start_command");
             if (process.env.INPUT_TEST_PATH && !pathRe.test(process.env.INPUT_TEST_PATH)) throw new Error("Invalid test_path");
             if (process.env.INPUT_PORT && !/^\d{1,5}$/.test(process.env.INPUT_PORT)) throw new Error("Invalid app_port");
+            if (!platSet.has(process.env.INPUT_PLATFORM || "")) throw new Error("Invalid platform");
           '
 
       # Fetch single-use ephemeral runtime env BEFORE checking out or running any target repo code.
@@ -137,8 +144,10 @@ jobs:
           path: candidate
           persist-credentials: false
 
-      - name: Install Load Generator
-        run: npm install -g autocannon
+      - name: Install Load & Browser Benchmark Tools
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm install -g autocannon playwright-core
 
       - name: Run Isolated Container Benchmarks (A then B)
         env:
@@ -147,6 +156,7 @@ jobs:
           BASELINE_BRANCH: ${{ github.event.inputs.baseline_branch }}
           CANDIDATE_BRANCH: ${{ github.event.inputs.candidate_branch }}
           GATE_MODE: ${{ github.event.inputs.gate_mode }}
+          PLATFORM_OVERRIDE: ${{ github.event.inputs.platform }}
           TEST_PATH: ${{ github.event.inputs.test_path }}
           APP_PORT: ${{ github.event.inputs.app_port }}
           BUILD_COMMAND: ${{ github.event.inputs.build_command }}
@@ -154,6 +164,7 @@ jobs:
           BASELINE_DIR: ./baseline
           CANDIDATE_DIR: ./candidate
           ARTIFACT_DIR: ./ab-artifacts
+          NODE_OPTIONS: --max-old-space-size=1024
           WORKFLOW_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node tools/scripts/ab-platform/run-sandbox.js
 

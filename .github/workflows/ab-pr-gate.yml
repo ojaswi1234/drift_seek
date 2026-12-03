@@ -42,7 +42,9 @@ jobs:
           node-version: '20'
 
       - name: Install Benchmark Tools
-        run: npm install -g autocannon
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm install -g autocannon playwright-core
 
       - name: Run Multi-Factor Sandboxed A/B Benchmark
         id: sandbox
@@ -55,6 +57,7 @@ jobs:
           BASELINE_DIR: ./baseline
           CANDIDATE_DIR: ./candidate
           ARTIFACT_DIR: ./ab-artifacts
+          NODE_OPTIONS: --max-old-space-size=1024
         run: node baseline/scripts/ab-platform/run-sandbox.js
 
       - name: Upload Benchmark Artifacts
