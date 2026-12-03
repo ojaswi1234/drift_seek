@@ -236,7 +236,7 @@ export async function POST(req: NextRequest) {
       candidate_branch: candidateBranch,
       seek_api_url: trustedBaseUrl,
       gate_mode: resolvedGateMode,
-      platform: resolvedPlatform,
+      ...(resolvedPlatform !== 'auto' ? { platform: resolvedPlatform } : {}),
       test_path: resolvedTestPath,
       has_runtime_env: hasRuntimeEnv ? 'true' : 'false',
       ...(port ? { app_port: String(port) } : {}),
@@ -262,7 +262,28 @@ export async function POST(req: NextRequest) {
 
     if (!dispatchResponse.ok) {
       const errorData = await dispatchResponse.text();
-      console.error('Failed to trigger GitHub Action:', errorData);
+      console.error('Failed to trigger GitHub Action:', dispatchResponse.status, errorData);
+
+      let ghMessage = '';
+      try {
+        const parsedErr = JSON.parse(errorData) as { message?: string };
+        ghMessage = typeof parsedErr?.message === 'string' ? parsedErr.message.slice(0, 180) : '';
+      } catch {
+        ghMessage = '';
+      }
+
+      let actionableError =
+        'Failed to trigger the A/B workflow. Verify GITHUB_ACTION_TRIGGER_TOKEN and workflow configuration.';
+      if (dispatchResponse.status === 401) {
+        actionableError =
+          'GitHub rejected dispatch (401 Bad Credentials). GITHUB_ACTION_TRIGGER_TOKEN (or session token for private repos) is invalid or expired.';
+      } else if (dispatchResponse.status === 403) {
+        actionableError = `GitHub denied workflow dispatch (403 Forbidden${ghMessage ? `: ${ghMessage}` : ''}). Ensure the token has Actions Read/Write (or classic workflow) permission.`;
+      } else if (dispatchResponse.status === 404) {
+        actionableError = `Workflow not found on ${dispatchTargetRepo}@${dispatchRef} (404). Ensure .github/workflows/ab-test.yml exists on that branch and token can access the repo.`;
+      } else if (dispatchResponse.status === 422) {
+        actionableError = `GitHub rejected workflow inputs (422${ghMessage ? `: ${ghMessage}` : ''}). Sync .github/workflows/ab-test.yml on ${dispatchTargetRepo}.`;
+      }
 
       if (hasRuntimeEnv) {
         await purgeEphemeralRuntimeEnv(runId);
@@ -273,7 +294,7 @@ export async function POST(req: NextRequest) {
         {
           $set: {
             'abTests.$.status': 'failed',
-            'abTests.$.failureReason': 'Failed to dispatch GitHub Actions workflow.',
+            'abTests.$.failureReason': actionableError.slice(0, 300),
           },
         }
       ).catch(() => {});
@@ -281,8 +302,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error:
-            'Failed to trigger the A/B workflow. Verify GITHUB_ACTION_TRIGGER_TOKEN and workflow configuration.',
+          error: actionableError,
         },
         { status: dispatchResponse.status, headers: rlHeaders }
       );
