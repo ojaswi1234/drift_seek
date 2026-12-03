@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from 'react';
-import { GitFork, Star, Lock, X, GitBranch, Play, RefreshCw } from 'lucide-react';
+import { GitFork, Star, Lock, X, GitBranch, Play, RefreshCw, Sliders } from 'lucide-react';
 
 export interface GitHubRepo {
   id: number;
@@ -13,6 +13,14 @@ export interface GitHubRepo {
   forks_count: number;
 }
 
+export interface ABTestTriggerOptions {
+  gateMode: 'regression-guard' | 'strict-speedup';
+  testPath?: string;
+  port?: number;
+  buildCommand?: string;
+  startCommand?: string;
+}
+
 interface GitHubBranch {
   name: string;
 }
@@ -20,7 +28,11 @@ interface GitHubBranch {
 interface GithubRepoModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onRunTest: (githubUrl: string, branches: string[]) => Promise<void> | void;
+  onRunTest: (
+    githubUrl: string,
+    branches: string[],
+    options?: ABTestTriggerOptions
+  ) => Promise<void> | void;
   repos: GitHubRepo[];
   isLoading: boolean;
   error?: string | null;
@@ -43,6 +55,13 @@ export default function GithubRepoModal({
   const [selectedBranches, setSelectedBranches] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [gateMode, setGateMode] = useState<'regression-guard' | 'strict-speedup'>('regression-guard');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [testPath, setTestPath] = useState('auto');
+  const [portInput, setPortInput] = useState('');
+  const [buildCommand, setBuildCommand] = useState('');
+  const [startCommand, setStartCommand] = useState('');
+
   const backdropPointerDownRef = useRef(false);
   const branchFetchAbortRef = useRef<AbortController | null>(null);
 
@@ -56,6 +75,12 @@ export default function GithubRepoModal({
       setBranchError(null);
       setSelectedBranches([]);
       setIsSubmitting(false);
+      setGateMode('regression-guard');
+      setShowAdvanced(false);
+      setTestPath('auto');
+      setPortInput('');
+      setBuildCommand('');
+      setStartCommand('');
     }
   }, [isOpen]);
 
@@ -145,10 +170,26 @@ export default function GithubRepoModal({
       setBranchError('Select 2 branches (Baseline A and Candidate B) to run the A/B test.');
       return;
     }
+
+    const parsedPort = portInput.trim() ? Number(portInput.trim()) : undefined;
+    if (
+      parsedPort !== undefined &&
+      (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535)
+    ) {
+      setBranchError('Port must be an integer between 1 and 65535.');
+      return;
+    }
+
     setIsSubmitting(true);
     setBranchError(null);
     try {
-      await onRunTest(selectedRepoRef.html_url, selectedBranches);
+      await onRunTest(selectedRepoRef.html_url, selectedBranches, {
+        gateMode,
+        testPath: testPath.trim() && testPath.trim() !== 'auto' ? testPath.trim() : undefined,
+        port: parsedPort,
+        buildCommand: buildCommand.trim() || undefined,
+        startCommand: startCommand.trim() || undefined,
+      });
     } catch (err) {
       setBranchError(err instanceof Error ? err.message : 'Failed to start A/B test');
     } finally {
@@ -193,7 +234,8 @@ export default function GithubRepoModal({
             </h2>
             {selectedRepoRef && (
               <p className="text-xs font-mono text-gray-500 mt-1 truncate">
-                {selectedRepoRef.owner.login}/{selectedRepoRef.name}
+                {selectedRepoRef.owner.login}/{selectedRepoRef.name}{' '}
+                {selectedRepoRef.private ? '(private — requires repo workflow)' : '(public sandbox)'}
               </p>
             )}
           </div>
@@ -209,6 +251,13 @@ export default function GithubRepoModal({
 
         {selectedRepoRef ? (
           <form onSubmit={handleStartTest} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            {selectedRepoRef.private && (
+              <div className="mb-3 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] font-mono text-amber-900 shrink-0">
+                Private repos never run on DriftSeek&apos;s shared runner (zero credential leakage). Make sure{' '}
+                <code>.github/workflows/ab-test.yml</code> exists in your repo.
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
               <p className="text-xs text-gray-600">
                 Click 2 branches below to compare ({selectedBranches.length}/2 selected).
@@ -262,14 +311,14 @@ export default function GithubRepoModal({
               />
             )}
 
-            <div className="flex-1 min-h-[180px] overflow-y-auto overscroll-contain space-y-2 pr-1 scrollbtn">
+            <div className="flex-1 min-h-[140px] overflow-y-auto overscroll-contain space-y-2 pr-1 scrollbtn">
               {isLoadingBranches ? (
-                <div className="flex flex-col items-center justify-center py-12 text-gray-500">
+                <div className="flex flex-col items-center justify-center py-10 text-gray-500">
                   <div className="w-8 h-8 border-4 border-black border-t-transparent rounded-full animate-spin mb-3" />
                   <span className="text-xs font-mono uppercase tracking-wider">Loading branches...</span>
                 </div>
               ) : filteredBranches.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-10 text-gray-500 border-2 border-dashed border-gray-200 rounded-lg">
+                <div className="flex flex-col items-center justify-center py-8 text-gray-500 border-2 border-dashed border-gray-200 rounded-lg">
                   <GitBranch className="w-8 h-8 mb-2 opacity-50" />
                   <p className="text-sm">No branches available</p>
                 </div>
@@ -285,7 +334,7 @@ export default function GithubRepoModal({
                       type="button"
                       key={branch.name}
                       onClick={() => handleBranchClick(branch.name)}
-                      className={`w-full p-3 border rounded-lg transition-all text-left flex items-center justify-between gap-2 cursor-pointer ${
+                      className={`w-full p-2.5 border rounded-lg transition-all text-left flex items-center justify-between gap-2 cursor-pointer ${
                         isSelected
                           ? 'border-black bg-zinc-50 font-semibold'
                           : 'border-gray-200 hover:border-gray-400 bg-white'
@@ -293,7 +342,7 @@ export default function GithubRepoModal({
                     >
                       <span className="flex items-center gap-2 min-w-0">
                         <GitBranch
-                          size={16}
+                          size={15}
                           className={isSelected ? 'text-black shrink-0' : 'text-gray-400 shrink-0'}
                         />
                         <span className="font-mono text-sm text-black truncate">{branch.name}</span>
@@ -314,7 +363,87 @@ export default function GithubRepoModal({
               )}
             </div>
 
-            <div className="mt-5 pt-4 border-t border-gray-100 flex flex-wrap justify-between gap-3 shrink-0">
+            <div className="mt-3 pt-3 border-t border-gray-100 space-y-2.5 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono uppercase text-gray-500">Gate:</span>
+                  <select
+                    aria-label="A/B Gate Mode"
+                    value={gateMode}
+                    onChange={(e) =>
+                      setGateMode(e.target.value as 'regression-guard' | 'strict-speedup')
+                    }
+                    className="px-2 py-1 text-xs font-mono border border-gray-200 rounded bg-white text-black outline-none"
+                  >
+                    <option value="regression-guard">Regression Guard (Recommended)</option>
+                    <option value="strict-speedup">Strict Speedup (+1% RPS)</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced((s) => !s)}
+                  className="text-xs font-mono text-gray-600 hover:text-black flex items-center gap-1 cursor-pointer"
+                >
+                  <Sliders size={12} />
+                  {showAdvanced ? 'Hide' : 'Stack'} Overrides
+                </button>
+              </div>
+
+              {showAdvanced && (
+                <div className="grid grid-cols-2 gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-mono">
+                  <div>
+                    <label className="block text-[10px] text-gray-500 uppercase mb-0.5">
+                      Health / Test Path
+                    </label>
+                    <input
+                      type="text"
+                      value={testPath}
+                      onChange={(e) => setTestPath(e.target.value)}
+                      placeholder="auto (/health, /)"
+                      className="w-full px-2 py-1 border border-gray-200 rounded bg-white text-black"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-gray-500 uppercase mb-0.5">
+                      App Port (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={portInput}
+                      onChange={(e) => setPortInput(e.target.value)}
+                      placeholder="auto-detected"
+                      className="w-full px-2 py-1 border border-gray-200 rounded bg-white text-black"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[10px] text-gray-500 uppercase mb-0.5">
+                      Custom Build Command (blank = auto Dockerfile/Node/Python/Go/Rust/Java)
+                    </label>
+                    <input
+                      type="text"
+                      value={buildCommand}
+                      onChange={(e) => setBuildCommand(e.target.value)}
+                      placeholder="auto-detect from repository"
+                      className="w-full px-2 py-1 border border-gray-200 rounded bg-white text-black"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[10px] text-gray-500 uppercase mb-0.5">
+                      Custom Start Command (blank = auto-detect)
+                    </label>
+                    <input
+                      type="text"
+                      value={startCommand}
+                      onChange={(e) => setStartCommand(e.target.value)}
+                      placeholder="auto-detect from repository"
+                      className="w-full px-2 py-1 border border-gray-200 rounded bg-white text-black"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap justify-between gap-3 shrink-0">
               <button
                 type="button"
                 onClick={returnToRepoList}

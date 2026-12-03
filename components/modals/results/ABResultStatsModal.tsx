@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo } from "react";
-import { X, GitBranch, CheckCircle2, AlertTriangle } from "lucide-react";
+import { X, GitBranch, CheckCircle2, AlertTriangle, ExternalLink } from "lucide-react";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -31,13 +31,26 @@ ChartJS.register(
 type MetricSet = {
   requestsPerSecond?: number;
   latencyAverage?: number;
+  latency50th?: number;
+  latency95th?: number;
   latency99th?: number;
   successRate?: number;
+  errors?: number;
+  timeouts?: number;
+  non2xx?: number;
+  throughputBytesPerSec?: number;
 };
 
 type TestMetrics = {
+  runId?: string;
+  status?: "queued" | "running" | "completed" | "failed";
   baselineBranch?: string;
   candidateBranch?: string;
+  detectedStack?: string;
+  gateMode?: "regression-guard" | "strict-speedup";
+  testPath?: string;
+  failureReason?: string;
+  workflowRunUrl?: string;
   baselineMetrics?: MetricSet;
   candidateMetrics?: MetricSet;
   passed?: boolean;
@@ -81,10 +94,32 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
       return {
         repoName: "",
         testedAt: "",
+        status: "completed" as const,
         baselineBranch: "baseline",
         candidateBranch: "candidate",
-        baseline: { requestsPerSecond: 0, latencyAverage: 0, latency99th: 0, successRate: 0 },
-        candidate: { requestsPerSecond: 0, latencyAverage: 0, latency99th: 0, successRate: 0 },
+        detectedStack: "",
+        gateMode: "regression-guard",
+        testPath: "/",
+        failureReason: "",
+        workflowRunUrl: "",
+        baseline: {
+          requestsPerSecond: 0,
+          latencyAverage: 0,
+          latency50th: 0,
+          latency95th: 0,
+          latency99th: 0,
+          successRate: 0,
+          non2xx: 0,
+        },
+        candidate: {
+          requestsPerSecond: 0,
+          latencyAverage: 0,
+          latency50th: 0,
+          latency95th: 0,
+          latency99th: 0,
+          successRate: 0,
+          non2xx: 0,
+        },
         passed: false,
       };
     }
@@ -93,42 +128,58 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
     const baseline = {
       requestsPerSecond: Number(metrics.baselineMetrics?.requestsPerSecond || 0),
       latencyAverage: Number(metrics.baselineMetrics?.latencyAverage || 0),
+      latency50th: Number(metrics.baselineMetrics?.latency50th || 0),
+      latency95th: Number(metrics.baselineMetrics?.latency95th || 0),
       latency99th: Number(metrics.baselineMetrics?.latency99th || 0),
       successRate: Number(metrics.baselineMetrics?.successRate || 0),
+      non2xx: Number(metrics.baselineMetrics?.non2xx || 0),
     };
 
     const candidate = {
       requestsPerSecond: Number(metrics.candidateMetrics?.requestsPerSecond || 0),
       latencyAverage: Number(metrics.candidateMetrics?.latencyAverage || 0),
+      latency50th: Number(metrics.candidateMetrics?.latency50th || 0),
+      latency95th: Number(metrics.candidateMetrics?.latency95th || 0),
       latency99th: Number(metrics.candidateMetrics?.latency99th || 0),
       successRate: Number(metrics.candidateMetrics?.successRate || 0),
+      non2xx: Number(metrics.candidateMetrics?.non2xx || 0),
     };
 
     const parsedDate = data.testedAt ? new Date(data.testedAt) : null;
     const testedAtStr =
       parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toLocaleString() : "N/A";
 
+    const status = metrics.status || "completed";
+    const passed = status !== "failed" && status !== "queued" && metrics.passed === true;
+
     return {
       repoName: (data.githubUrl || "").replace("https://github.com/", ""),
       testedAt: testedAtStr,
+      status,
       baselineBranch: metrics.baselineBranch || "baseline",
       candidateBranch: metrics.candidateBranch || "candidate",
+      detectedStack: metrics.detectedStack || "",
+      gateMode: metrics.gateMode || "regression-guard",
+      testPath: metrics.testPath || "/",
+      failureReason: metrics.failureReason || "",
+      workflowRunUrl: metrics.workflowRunUrl || "",
       baseline,
       candidate,
-      passed: metrics.passed !== false,
+      passed,
     };
   }, [data]);
 
-  const comparisonBarData = {
-    labels: ["Requests/s", "Avg Latency (ms)", "P99 Latency (ms)", "Success %"],
+  // Same-unit chart (all ms) so P50/P95/P99 latency bars are never flattened by RPS values
+  const latencyBarData = {
+    labels: ["Avg Latency", "P50 Latency", "P95 Latency", "P99 Latency"],
     datasets: [
       {
         label: normalized.baselineBranch,
         data: [
-          normalized.baseline.requestsPerSecond,
           normalized.baseline.latencyAverage,
+          normalized.baseline.latency50th,
+          normalized.baseline.latency95th,
           normalized.baseline.latency99th,
-          normalized.baseline.successRate,
         ],
         backgroundColor: "rgba(2, 132, 199, 0.75)",
         borderRadius: 8,
@@ -136,10 +187,10 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
       {
         label: normalized.candidateBranch,
         data: [
-          normalized.candidate.requestsPerSecond,
           normalized.candidate.latencyAverage,
+          normalized.candidate.latency50th,
+          normalized.candidate.latency95th,
           normalized.candidate.latency99th,
-          normalized.candidate.successRate,
         ],
         backgroundColor: "rgba(22, 163, 74, 0.75)",
         borderRadius: 8,
@@ -221,7 +272,7 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
               Results Stats Dashboard
             </h2>
             <p className="text-sm font-mono text-gray-500 mt-2 truncate">{normalized.repoName}</p>
-            <div className="flex flex-wrap items-center gap-3 mt-3 text-xs font-mono text-gray-600">
+            <div className="flex flex-wrap items-center gap-2.5 mt-3 text-xs font-mono text-gray-600">
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-gray-200 bg-gray-50">
                 <GitBranch size={13} /> {normalized.baselineBranch}
               </span>
@@ -229,18 +280,49 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-gray-200 bg-gray-50">
                 <GitBranch size={13} /> {normalized.candidateBranch}
               </span>
+              {normalized.detectedStack && (
+                <span className="px-2 py-0.5 rounded bg-zinc-900 text-white">
+                  {normalized.detectedStack}
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700">
+                {normalized.gateMode}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700">
+                {normalized.testPath}
+              </span>
               <span className="text-gray-400">{normalized.testedAt}</span>
+              {normalized.workflowRunUrl && (
+                <a
+                  href={normalized.workflowRunUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                >
+                  Action Logs <ExternalLink size={12} />
+                </a>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
             <span
               className={`inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded ${
-                normalized.passed ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"
+                normalized.status === "queued"
+                  ? "bg-amber-100 text-amber-800"
+                  : normalized.passed
+                    ? "bg-emerald-100 text-emerald-700"
+                    : "bg-red-100 text-red-700"
               }`}
             >
               {normalized.passed ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
-              {normalized.passed ? "Performance Win" : "Performance Regression"}
+              {normalized.status === "queued"
+                ? "Queued in Sandbox"
+                : normalized.passed
+                  ? "Gate Passed"
+                  : normalized.status === "failed"
+                    ? "Run Failed"
+                    : "Performance Regression"}
             </span>
             <button
               type="button"
@@ -254,6 +336,12 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
         </div>
 
         <div className="overflow-y-auto overscroll-contain p-6 sm:p-8 space-y-8 scrollbtn">
+          {normalized.failureReason && (
+            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs font-mono text-red-800">
+              <strong>Gate / Sandbox Note:</strong> {normalized.failureReason}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <DeltaStatCard label="RPS Delta" value={`${toFixedSafe(rpsDelta)}%`} positive={rpsDelta >= 0} />
             <DeltaStatCard
@@ -275,10 +363,10 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
 
           <div className="grid lg:grid-cols-2 gap-6">
             <section className="bg-gray-50 border border-gray-200 rounded-xl p-5">
-              <h3 className="font-bold text-gray-800 mb-4">Metric Comparison</h3>
+              <h3 className="font-bold text-gray-800 mb-4">Latency Breakdown (ms)</h3>
               <div className="h-[320px]">
                 <Bar
-                  data={comparisonBarData}
+                  data={latencyBarData}
                   options={{
                     responsive: true,
                     maintainAspectRatio: false,
@@ -336,6 +424,20 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
                   invertGoal
                 />
                 <MetricRow
+                  label="P50 Latency"
+                  baseline={normalized.baseline.latency50th}
+                  candidate={normalized.candidate.latency50th}
+                  unit="ms"
+                  invertGoal
+                />
+                <MetricRow
+                  label="P95 Latency"
+                  baseline={normalized.baseline.latency95th}
+                  candidate={normalized.candidate.latency95th}
+                  unit="ms"
+                  invertGoal
+                />
+                <MetricRow
                   label="P99 Latency"
                   baseline={normalized.baseline.latency99th}
                   candidate={normalized.candidate.latency99th}
@@ -348,6 +450,13 @@ export default function ABResultStatsModal({ isOpen, onClose, data }: ABResultSt
                   candidate={normalized.candidate.successRate}
                   unit="%"
                   invertGoal={false}
+                />
+                <MetricRow
+                  label="Failed / Non-2xx Requests"
+                  baseline={normalized.baseline.non2xx}
+                  candidate={normalized.candidate.non2xx}
+                  unit="reqs"
+                  invertGoal
                 />
               </tbody>
             </table>

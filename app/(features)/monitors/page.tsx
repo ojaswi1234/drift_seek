@@ -7,8 +7,12 @@ import SurgePredictionModal from "@/components/modals/webserver/SurgePredictionM
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import GlobalLoader from "@/components/GlobalLoader";
-import GithubRepoModal, { GitHubRepo } from "@/components/modals/githubRepos/githubrepoModal";
+import GithubRepoModal, {
+  ABTestTriggerOptions,
+  GitHubRepo,
+} from "@/components/modals/githubRepos/githubrepoModal";
 import ABResultStatsModal, { ABResultData } from "@/components/modals/results/ABResultStatsModal";
+import { flattenABLogs } from "@/lib/abtest/format";
 import { io, Socket } from "socket.io-client";
 import { Activity, Eye, RefreshCw, GitBranch, GitCompare } from "lucide-react";
 
@@ -86,30 +90,6 @@ interface ReadinessReport {
       cacheStatus: string;
     }>;
   };
-}
-
-function flattenABLogs(logs: any[]): ABResultData[] {
-  if (!Array.isArray(logs)) return [];
-  const flattened: ABResultData[] = [];
-  for (const doc of logs) {
-    if (!doc?.githubUrl || !Array.isArray(doc.abTests)) continue;
-    for (const run of doc.abTests) {
-      flattened.push({
-        githubUrl: doc.githubUrl,
-        testedAt: run.testedAt || new Date().toISOString(),
-        metrics: {
-          baselineBranch: run.baselineBranch,
-          candidateBranch: run.candidateBranch,
-          baselineMetrics: run.baselineMetrics,
-          candidateMetrics: run.candidateMetrics,
-          passed: run.passed,
-        },
-      });
-    }
-  }
-  return flattened.sort(
-    (a, b) => new Date(b.testedAt).getTime() - new Date(a.testedAt).getTime()
-  );
 }
 
 export default function Page() {
@@ -365,7 +345,7 @@ export default function Page() {
     }
   };
 
-  const startPolling = (githubUrl: string) => {
+  const startPolling = (githubUrl: string, runId?: string) => {
     if (pollingIntervalRef.current) {
       clearInterval(pollingIntervalRef.current);
       pollingIntervalRef.current = null;
@@ -393,10 +373,22 @@ export default function Page() {
                 (a, b) => new Date(b.testedAt).getTime() - new Date(a.testedAt).getTime()
               );
             });
-            const hasFreshResult = flattened.some(
-              (r) => new Date(r.testedAt).getTime() >= pollingBaselineRef.current - 5000
-            );
-            if (hasFreshResult) {
+
+            const matchedRun = runId
+              ? flattened.find((r) => r.metrics?.runId === runId)
+              : flattened.find(
+                  (r) => new Date(r.testedAt).getTime() >= pollingBaselineRef.current - 5000
+                );
+
+            const isTerminal =
+              matchedRun &&
+              matchedRun.metrics?.status !== "queued" &&
+              matchedRun.metrics?.status !== "running";
+
+            if (isTerminal) {
+              if (matchedRun.metrics?.status === "failed" && matchedRun.metrics?.failureReason) {
+                setEngineError(matchedRun.metrics.failureReason);
+              }
               setIsEngineRunning(false);
               if (pollingIntervalRef.current) {
                 clearInterval(pollingIntervalRef.current);
@@ -426,7 +418,11 @@ export default function Page() {
     poll();
   };
 
-  const handleRunABTest = async (githubUrl: string, branches: string[]) => {
+  const handleRunABTest = async (
+    githubUrl: string,
+    branches: string[],
+    options?: ABTestTriggerOptions
+  ) => {
     setIsEngineRunning(true);
     setEngineError(null);
 
@@ -434,7 +430,15 @@ export default function Page() {
       const res = await fetch("/api/abtest/trigger", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ githubUrl, branches }),
+        body: JSON.stringify({
+          githubUrl,
+          branches,
+          ...(options?.gateMode ? { gateMode: options.gateMode } : {}),
+          ...(options?.testPath ? { testPath: options.testPath } : {}),
+          ...(options?.port ? { port: options.port } : {}),
+          ...(options?.buildCommand ? { buildCommand: options.buildCommand } : {}),
+          ...(options?.startCommand ? { startCommand: options.startCommand } : {}),
+        }),
       });
 
       const data = await res.json();
@@ -443,7 +447,7 @@ export default function Page() {
       }
 
       setIsGithubModalOpen(false);
-      startPolling(githubUrl);
+      startPolling(githubUrl, data?.runId);
     } catch (err: any) {
       setEngineError(err?.message || "Failed to trigger A/B test");
       setIsEngineRunning(false);
@@ -632,12 +636,18 @@ export default function Page() {
                       </div>
                       <span
                         className={`px-2 py-1 text-xs font-bold rounded-full shrink-0 ${
-                          item.metrics?.passed !== false
-                            ? "bg-green-100 text-green-700"
-                            : "bg-red-100 text-red-700"
+                          item.metrics?.status === "queued" || item.metrics?.status === "running"
+                            ? "bg-amber-100 text-amber-800"
+                            : item.metrics?.status !== "failed" && item.metrics?.passed === true
+                              ? "bg-green-100 text-green-700"
+                              : "bg-red-100 text-red-700"
                         }`}
                       >
-                        {item.metrics?.passed !== false ? "PASSED" : "FAILED"}
+                        {item.metrics?.status === "queued" || item.metrics?.status === "running"
+                          ? "QUEUED"
+                          : item.metrics?.status !== "failed" && item.metrics?.passed === true
+                            ? "PASSED"
+                            : "FAILED"}
                       </span>
                     </div>
 

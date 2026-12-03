@@ -4,9 +4,10 @@
 import React, { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { Bot, CheckCircle2, AlertTriangle, GitBranch, RefreshCw } from "lucide-react";
+import { Bot, CheckCircle2, AlertTriangle, GitBranch, RefreshCw, Clock } from "lucide-react";
 import GlobalLoader from "@/components/GlobalLoader";
 import ABResultStatsModal, { ABResultData } from "@/components/modals/results/ABResultStatsModal";
+import { flattenABLogs } from "@/lib/abtest/format";
 
 export default function PipelinesPage() {
   const router = useRouter();
@@ -29,25 +30,7 @@ export default function PipelinesPage() {
       const res = await fetch("/api/abtest/results", { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to fetch pipeline history");
       const data = await res.json();
-      const flattened: ABResultData[] = [];
-      for (const doc of data?.data || []) {
-        if (!doc?.githubUrl || !Array.isArray(doc.abTests)) continue;
-        for (const run of doc.abTests) {
-          flattened.push({
-            githubUrl: doc.githubUrl,
-            testedAt: run.testedAt || new Date().toISOString(),
-            metrics: {
-              baselineBranch: run.baselineBranch,
-              candidateBranch: run.candidateBranch,
-              baselineMetrics: run.baselineMetrics,
-              candidateMetrics: run.candidateMetrics,
-              passed: run.passed,
-            },
-          });
-        }
-      }
-      flattened.sort((a, b) => new Date(b.testedAt).getTime() - new Date(a.testedAt).getTime());
-      setResults(flattened);
+      setResults(flattenABLogs(data?.data || []));
     } catch (err: any) {
       setError(err?.message || "Unable to load pipelines");
     } finally {
@@ -79,7 +62,7 @@ export default function PipelinesPage() {
               A/B Test Pipelines
             </h1>
             <p className="mt-1 text-sm text-gray-500">
-              Historical performance gate runs across your connected GitHub repositories
+              Your sandboxed multi-stack A/B performance runs (strictly scoped to your account)
             </p>
           </div>
           <button
@@ -118,10 +101,13 @@ export default function PipelinesPage() {
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {results.map((item, idx) => {
-              const passed = item.metrics?.passed !== false;
+              const runStatus = item.metrics?.status || "completed";
+              const isQueued = runStatus === "queued" || runStatus === "running";
+              const passed = runStatus !== "failed" && !isQueued && item.metrics?.passed === true;
+
               return (
                 <div
-                  key={`${item.githubUrl}-${item.testedAt}-${idx}`}
+                  key={`${item.githubUrl}-${item.metrics?.runId || item.testedAt}-${idx}`}
                   className="bg-white border border-gray-200 rounded-xl p-5 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow"
                 >
                   <div>
@@ -131,17 +117,44 @@ export default function PipelinesPage() {
                       </p>
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase rounded-full shrink-0 ${
-                          passed ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"
+                          isQueued
+                            ? "bg-amber-100 text-amber-800"
+                            : passed
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-red-100 text-red-700"
                         }`}
                       >
-                        {passed ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
-                        {passed ? "Passed" : "Failed"}
+                        {isQueued ? (
+                          <Clock size={12} />
+                        ) : passed ? (
+                          <CheckCircle2 size={12} />
+                        ) : (
+                          <AlertTriangle size={12} />
+                        )}
+                        {isQueued ? "Queued" : passed ? "Passed" : "Failed"}
                       </span>
                     </div>
-                    <p className="font-orbitron font-bold text-sm text-gray-900 truncate mb-3">
+                    <p className="font-orbitron font-bold text-sm text-gray-900 truncate mb-2">
                       {item.metrics?.baselineBranch || "baseline"} vs{" "}
                       {item.metrics?.candidateBranch || "candidate"}
                     </p>
+                    <div className="flex flex-wrap gap-1.5 mb-3">
+                      {item.metrics?.detectedStack && (
+                        <span className="px-2 py-0.5 text-[10px] font-mono bg-zinc-100 text-zinc-700 rounded">
+                          {item.metrics.detectedStack}
+                        </span>
+                      )}
+                      {item.metrics?.gateMode && (
+                        <span className="px-2 py-0.5 text-[10px] font-mono bg-gray-100 text-gray-600 rounded">
+                          {item.metrics.gateMode}
+                        </span>
+                      )}
+                    </div>
+                    {item.metrics?.failureReason && (
+                      <p className="text-[11px] font-mono text-red-600 line-clamp-2 mb-2">
+                        {item.metrics.failureReason}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between pt-3 border-t border-gray-100">
