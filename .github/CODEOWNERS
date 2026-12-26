@@ -1,0 +1,37 @@
+# CODEOWNERS for DriftSeek
+# Place this file at .github/CODEOWNERS
+#
+# GitHub automatically requests a review from the owners below when a pull
+# request changes matching files. The last matching pattern takes precedence.
+
+# Default owner for everything in the repository
+*                         @ojaswi1234
+
+# Application code
+/app/                     @ojaswi1234
+/pages/                   @ojaswi1234
+/components/              @ojaswi1234
+/lib/                     @ojaswi1234
+
+# Backend and realtime services
+/grpc-worker/             @ojaswi1234
+/realtime-server/         @ojaswi1234
+/terminal-server/         @ojaswi1234
+/protos/                  @ojaswi1234
+
+# Monitoring stack (Blackbox Exporter, Prometheus, Grafana)
+/blackbox/                @ojaswi1234
+
+# Tests
+/tests/                   @ojaswi1234
+
+# CI, containers, and deployment
+/.github/                 @ojaswi1234
+/Dockerfile               @ojaswi1234
+/docker-compose.yaml      @ojaswi1234
+/render.yaml              @ojaswi1234
+
+# Project governance and documentation
+/MAINTAINERS.md           @ojaswi1234
+/CONTRIBUTING.md          @ojaswi1234
+/CODE_OF_CONDUCT.md       @ojaswi1234
